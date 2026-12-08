@@ -104,6 +104,12 @@
       </div>
     </section>
 
+    <!-- Competition & Matchday Tabs -->
+    <section class="space-y-3">
+      <div id="competitionTabs" class="flex flex-wrap gap-1 border-b border-slate-800"></div>
+      <div id="matchdayTabs" class="flex flex-wrap gap-2"></div>
+    </section>
+
     <!-- Filters & Search -->
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="flex flex-wrap gap-2" id="filterTabs">
@@ -173,8 +179,18 @@
             <input id="competitionInput" value="UEFA Champions League" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
           </div>
           <div>
-            <label class="block text-xs text-slate-400 mb-1">Kick-Off / Date</label>
+            <label class="block text-xs text-slate-400 mb-1">Kick-Off Time</label>
             <input id="kickoffInput" placeholder="e.g. 8:00 PM GMT" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Matchday</label>
+            <select id="matchdayInput" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Date</label>
+            <input id="dateInput" type="date" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white [color-scheme:dark]" />
           </div>
         </div>
         <div class="space-y-2 pt-2 border-t border-slate-800">
@@ -215,26 +231,81 @@
     const API_URL = "/api/tracker";
     const LOCAL_CACHE_KEY = "model_tracker_blobs_cache_v1";
 
+    const UCL = "UEFA Champions League";
+    const COMPETITIONS = [
+      { id: "ucl", name: UCL, match: /champions league|\bucl\b/i, matchdays: [6, 7, 8] },
+    ];
+    const OTHER_TAB = "other";
+
+    const fx = (id, date, kickoff, home, away, predictions = {}) =>
+      ({ id, competition: UCL, matchday: 6, date, kickoff, home, away, result: null, predictions });
+
+    // Wednesday 9 Dec 2026 — second night of UCL Matchday 6 (predictions entered manually)
+    const UCL_MD6_WEDNESDAY = [
+      fx("ucl-10", "2026-12-09", "5:45 PM GMT", "Real Betis", "Como 1907"),
+      fx("ucl-11", "2026-12-09", "5:45 PM GMT", "Slovan Bratislava", "Shakhtar Donetsk"),
+      fx("ucl-12", "2026-12-09", "8:00 PM GMT", "Arsenal", "Real Madrid"),
+      fx("ucl-13", "2026-12-09", "8:00 PM GMT", "Borussia Dortmund", "Inter Milan"),
+      fx("ucl-14", "2026-12-09", "8:00 PM GMT", "LASK", "Fenerbahçe"),
+      fx("ucl-15", "2026-12-09", "8:00 PM GMT", "Liverpool", "FC Porto"),
+      fx("ucl-16", "2026-12-09", "8:00 PM GMT", "PSV Eindhoven", "Atlético de Madrid"),
+      fx("ucl-17", "2026-12-09", "8:00 PM GMT", "RC Lens", "Bodø/Glimt"),
+      fx("ucl-18", "2026-12-09", "8:00 PM GMT", "VfB Stuttgart", "LOSC Lille"),
+    ];
+    const MIGRATION_MD6_WED = "ucl-md6-wednesday-v1";
+
     const DEFAULT_STATE = {
       models: [
         { id: "hydrogen", name: "Hydrogen", color: "#06b6d4" },
         { id: "neon", name: "Neon", color: "#a855f7" },
       ],
       matches: [
-        { id: "ucl-1", competition: "UCL MD6", kickoff: "5:45 PM GMT", home: "Villarreal CF", away: "Sabah FK", result: null, predictions: { hydrogen: "HOME", neon: "HOME" } },
-        { id: "ucl-2", competition: "UCL MD6", kickoff: "5:45 PM GMT", home: "Viking FK", away: "Feyenoord", result: null, predictions: { hydrogen: "HOME", neon: "HOME" } },
-        { id: "ucl-3", competition: "UCL MD6", kickoff: "8:00 PM GMT", home: "FC Bayern Munich", away: "SK Slavia Prague", result: null, predictions: { hydrogen: "HOME", neon: "HOME" } },
-        { id: "ucl-4", competition: "UCL MD6", kickoff: "8:00 PM GMT", home: "FC Barcelona", away: "Manchester City", result: null, predictions: { hydrogen: "HOME", neon: "HOME" } },
-        { id: "ucl-5", competition: "UCL MD6", kickoff: "8:00 PM GMT", home: "Aston Villa", away: "Paris Saint-Germain", result: null, predictions: { hydrogen: "AWAY", neon: "AWAY" } },
-        { id: "ucl-6", competition: "UCL MD6", kickoff: "8:00 PM GMT", home: "Manchester United", away: "RB Leipzig", result: null, predictions: { hydrogen: "DRAW", neon: "HOME" } },
-        { id: "ucl-7", competition: "UCL MD6", kickoff: "8:00 PM GMT", home: "AS Roma", away: "Sporting CP", result: null, predictions: { hydrogen: "DRAW", neon: "HOME" } },
-        { id: "ucl-8", competition: "UCL MD6", kickoff: "8:00 PM GMT", home: "SSC Napoli", away: "Club Brugge", result: null, predictions: { hydrogen: "AWAY", neon: "DRAW" } },
-        { id: "ucl-9", competition: "UCL MD6", kickoff: "8:00 PM GMT", home: "AEK Athens", away: "Galatasaray", result: null, predictions: { hydrogen: "AWAY", neon: "AWAY" } },
+        fx("ucl-1", "2026-12-08", "5:45 PM GMT", "Villarreal CF", "Sabah FK", { hydrogen: "HOME", neon: "HOME" }),
+        fx("ucl-2", "2026-12-08", "5:45 PM GMT", "Viking FK", "Feyenoord", { hydrogen: "HOME", neon: "HOME" }),
+        fx("ucl-3", "2026-12-08", "8:00 PM GMT", "FC Bayern Munich", "SK Slavia Prague", { hydrogen: "HOME", neon: "HOME" }),
+        fx("ucl-4", "2026-12-08", "8:00 PM GMT", "FC Barcelona", "Manchester City", { hydrogen: "HOME", neon: "HOME" }),
+        fx("ucl-5", "2026-12-08", "8:00 PM GMT", "Aston Villa", "Paris Saint-Germain", { hydrogen: "AWAY", neon: "AWAY" }),
+        fx("ucl-6", "2026-12-08", "8:00 PM GMT", "Manchester United", "RB Leipzig", { hydrogen: "DRAW", neon: "HOME" }),
+        fx("ucl-7", "2026-12-08", "8:00 PM GMT", "AS Roma", "Sporting CP", { hydrogen: "DRAW", neon: "HOME" }),
+        fx("ucl-8", "2026-12-08", "8:00 PM GMT", "SSC Napoli", "Club Brugge", { hydrogen: "AWAY", neon: "DRAW" }),
+        fx("ucl-9", "2026-12-08", "8:00 PM GMT", "AEK Athens", "Galatasaray", { hydrogen: "AWAY", neon: "AWAY" }),
+        ...UCL_MD6_WEDNESDAY,
       ],
+      migrations: [MIGRATION_MD6_WED],
     };
+
+    // Brings older saved data up to date: tags UCL fixtures with competition/matchday/date
+    // and adds Wednesday's Matchday 6 fixtures once. Returns true if anything changed.
+    function normalizeState(s) {
+      let changed = false;
+      if (!Array.isArray(s.migrations)) { s.migrations = []; changed = true; }
+      for (const m of s.matches) {
+        if (!m.predictions) { m.predictions = {}; changed = true; }
+        const isUcl = /champions league|\bucl\b/i.test(m.competition || "");
+        if (isUcl && m.competition !== UCL) {
+          const md = /MD\s*(\d+)/i.exec(m.competition);
+          if (md && m.matchday == null) m.matchday = Number(md[1]);
+          m.competition = UCL;
+          changed = true;
+        }
+        if (/^ucl-[1-9]$/.test(m.id) && !m.date) { m.date = "2026-12-08"; changed = true; }
+        if (/^ucl-[1-9]$/.test(m.id) && m.matchday == null) { m.matchday = 6; changed = true; }
+      }
+      if (!s.migrations.includes(MIGRATION_MD6_WED)) {
+        const ids = new Set(s.matches.map((m) => m.id));
+        for (const f of UCL_MD6_WEDNESDAY) {
+          if (!ids.has(f.id)) s.matches.push(structuredClone(f));
+        }
+        s.migrations.push(MIGRATION_MD6_WED);
+        changed = true;
+      }
+      return changed;
+    }
 
     let state = structuredClone(DEFAULT_STATE);
     let activeFilter = "all";
+    let activeComp = "ucl";
+    let activeMatchday = 6;
     let searchQuery = "";
     let saveTimer = null;
 
@@ -260,17 +331,23 @@
 
         if (json.exists && json.data) {
           state = json.data;
-          localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(state));
-          setSyncStatus("synced", "Synced to Netlify Blobs");
+          if (normalizeState(state)) {
+            await persistToCloudNow();
+          } else {
+            localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(state));
+            setSyncStatus("synced", "Synced to Netlify Blobs");
+          }
         } else {
           // First run on Netlify: seed cloud store with default slate
           const cached = localStorage.getItem(LOCAL_CACHE_KEY);
           state = cached ? JSON.parse(cached) : structuredClone(DEFAULT_STATE);
+          normalizeState(state);
           await persistToCloudNow();
         }
       } catch (err) {
         const cached = localStorage.getItem(LOCAL_CACHE_KEY);
         if (cached) state = JSON.parse(cached);
+        normalizeState(state);
         setSyncStatus("local", "Local Mode (No Netlify API)");
       }
       render();
@@ -390,8 +467,11 @@
         </tr>
       `).join("");
 
-      // Matches
+      renderTabs();
+
+      // Matches (scoped to the active competition / matchday tab)
       const filtered = state.matches.filter((m) => {
+        if (!inActiveTab(m)) return false;
         if (activeFilter === "pending" && m.result) return false;
         if (activeFilter === "graded" && !m.result) return false;
         if (activeFilter === "splits" && !isSplitPick(m)) return false;
@@ -400,15 +480,102 @@
           if (!hay.includes(searchQuery.toLowerCase())) return false;
         }
         return true;
-      });
+      }).sort((a, b) => (a.date || "").localeCompare(b.date || "") || kickoffMinutes(a) - kickoffMinutes(b));
 
       const grid = document.getElementById("matchesGrid");
       if (!filtered.length) {
-        grid.innerHTML = `<div class="col-span-full glass rounded-xl p-8 text-center text-sm text-slate-400">No fixtures match your current filter.</div>`;
+        const tabHasNone = !state.matches.some(inActiveTab);
+        const comp = COMPETITIONS.find((c) => c.id === activeComp);
+        grid.innerHTML = tabHasNone
+          ? `<div class="col-span-full glass rounded-xl p-8 text-center space-y-3">
+               <div class="text-sm text-slate-300">No fixtures added for ${comp ? `${escapeHtml(comp.name)} &bull; Matchday ${activeMatchday}` : "this tab"} yet.</div>
+               <button onclick="openAddMatch()" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">+ Add Fixture</button>
+             </div>`
+          : `<div class="col-span-full glass rounded-xl p-8 text-center text-sm text-slate-400">No fixtures match your current filter.</div>`;
         return;
       }
 
-      grid.innerHTML = filtered.map((m) => {
+      // Group fixtures by date with a heading per day
+      const groups = [];
+      for (const m of filtered) {
+        const key = m.date || "";
+        let g = groups.find((x) => x.key === key);
+        if (!g) groups.push((g = { key, items: [] }));
+        g.items.push(m);
+      }
+
+      grid.innerHTML = groups.map((g) => `
+        <div class="col-span-full flex items-center gap-3 pt-2">
+          <h3 class="text-sm font-semibold text-white">${escapeHtml(formatDate(g.key))}</h3>
+          <span class="text-xs text-slate-500">${g.items.length} fixture${g.items.length === 1 ? "" : "s"}</span>
+          <div class="flex-1 h-px bg-slate-800"></div>
+        </div>
+        ${renderMatchCards(g.items)}
+      `).join("");
+    }
+
+    function inActiveTab(m) {
+      const comp = COMPETITIONS.find((c) => c.match.test(m.competition || ""));
+      if (activeComp === OTHER_TAB) return !comp;
+      if (!comp || comp.id !== activeComp) return false;
+      return Number(m.matchday) === activeMatchday;
+    }
+
+    function kickoffMinutes(m) {
+      const t = /(\d{1,2}):(\d{2})\s*(AM|PM)?/i.exec(m.kickoff || "");
+      if (!t) return 9999;
+      let h = Number(t[1]);
+      const ampm = (t[3] || "").toUpperCase();
+      if (ampm === "PM" && h < 12) h += 12;
+      if (ampm === "AM" && h === 12) h = 0;
+      return h * 60 + Number(t[2]);
+    }
+
+    function formatDate(iso) {
+      if (!iso) return "Date TBC";
+      const d = new Date(`${iso}T12:00:00Z`);
+      if (isNaN(d)) return iso;
+      return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    }
+
+    function renderTabs() {
+      const hasOther = state.matches.some((m) => !COMPETITIONS.some((c) => c.match.test(m.competition || "")));
+      if (activeComp === OTHER_TAB && !hasOther) activeComp = COMPETITIONS[0].id;
+      const tabs = [...COMPETITIONS.map((c) => ({ id: c.id, name: c.name })), ...(hasOther ? [{ id: OTHER_TAB, name: "Other Fixtures" }] : [])];
+
+      document.getElementById("competitionTabs").innerHTML = tabs.map((t) => {
+        const active = t.id === activeComp;
+        return `<button onclick="selectCompetition('${t.id}')" class="px-4 py-2.5 text-sm font-semibold -mb-px border-b-2 ${
+          active ? "border-indigo-500 text-white" : "border-transparent text-slate-400 hover:text-slate-200"
+        }">${escapeHtml(t.name)}</button>`;
+      }).join("");
+
+      const comp = COMPETITIONS.find((c) => c.id === activeComp);
+      const mdWrap = document.getElementById("matchdayTabs");
+      if (!comp) { mdWrap.innerHTML = ""; return; }
+      mdWrap.innerHTML = comp.matchdays.map((md) => {
+        const active = md === activeMatchday;
+        const count = state.matches.filter((m) => comp.match.test(m.competition || "") && Number(m.matchday) === md).length;
+        return `<button onclick="selectMatchday(${md})" class="px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-2 ${
+          active ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+        }">Matchday ${md}<span class="text-[10px] px-1.5 py-0.5 rounded ${active ? "bg-indigo-500/60" : "bg-slate-900/70 text-slate-400"}">${count}</span></button>`;
+      }).join("");
+    }
+
+    function selectCompetition(id) {
+      activeComp = id;
+      const comp = COMPETITIONS.find((c) => c.id === id);
+      if (comp && !comp.matchdays.includes(activeMatchday)) activeMatchday = comp.matchdays[0];
+      render();
+    }
+
+    function selectMatchday(md) {
+      activeMatchday = md;
+      render();
+    }
+
+    function renderMatchCards(list) {
+      return list.map((m) => {
         const split = isSplitPick(m);
         const modelRows = state.models.map((mod) => {
           const pick = m.predictions[mod.id] || null;
@@ -437,7 +604,7 @@
             <div class="space-y-3">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(m.competition || "Match")}</span>
+                  <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(m.matchday ? `${/champions league/i.test(m.competition || "") ? "UCL" : m.competition} · MD${m.matchday}` : (m.competition || "Match"))}</span>
                   ${m.kickoff ? `<span class="text-[11px] text-slate-400">${escapeHtml(m.kickoff)}</span>` : ""}
                   ${split ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">Split Pick</span>` : ""}
                 </div>
@@ -546,6 +713,8 @@
       document.getElementById("awayTeamInput").value = m.away;
       document.getElementById("competitionInput").value = m.competition || "";
       document.getElementById("kickoffInput").value = m.kickoff || "";
+      fillMatchdaySelect(m.matchday ?? "");
+      document.getElementById("dateInput").value = m.date || "";
       renderMatchModalModels(m.predictions || {});
       openModal("matchModal");
     }
@@ -561,14 +730,25 @@
     document.getElementById("openAddModelBtn").addEventListener("click", () => openModal("modelModal"));
     document.getElementById("openDataBtn").addEventListener("click", () => openModal("dataModal"));
 
-    document.getElementById("openAddMatchBtn").addEventListener("click", () => {
+    function fillMatchdaySelect(selected) {
+      const mds = [...new Set([...COMPETITIONS.flatMap((c) => c.matchdays), ...state.matches.map((m) => m.matchday).filter((x) => x != null)])].sort((a, b) => a - b);
+      document.getElementById("matchdayInput").innerHTML =
+        `<option value="">None</option>` +
+        mds.map((md) => `<option value="${md}" ${Number(selected) === md ? "selected" : ""}>Matchday ${md}</option>`).join("");
+    }
+
+    function openAddMatch() {
       document.getElementById("matchModalTitle").textContent = "Add Fixture";
       document.getElementById("editMatchId").value = "";
       document.getElementById("matchForm").reset();
-      document.getElementById("competitionInput").value = "UEFA Champions League";
+      const comp = COMPETITIONS.find((c) => c.id === activeComp);
+      document.getElementById("competitionInput").value = comp ? comp.name : "";
+      fillMatchdaySelect(comp ? activeMatchday : "");
       renderMatchModalModels({});
       openModal("matchModal");
-    });
+    }
+
+    document.getElementById("openAddMatchBtn").addEventListener("click", openAddMatch);
 
     document.getElementById("addModelForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -590,6 +770,9 @@
       const away = document.getElementById("awayTeamInput").value.trim();
       const competition = document.getElementById("competitionInput").value.trim();
       const kickoff = document.getElementById("kickoffInput").value.trim();
+      const mdVal = document.getElementById("matchdayInput").value;
+      const matchday = mdVal ? Number(mdVal) : null;
+      const date = document.getElementById("dateInput").value;
 
       const predictions = {};
       document.querySelectorAll(".model-pred-select").forEach((sel) => {
@@ -599,7 +782,7 @@
       if (id) {
         const existing = state.matches.find((m) => m.id === id);
         if (existing) {
-          Object.assign(existing, { home, away, competition, kickoff, predictions });
+          Object.assign(existing, { home, away, competition, kickoff, matchday, date, predictions });
         }
       } else {
         state.matches.unshift({
@@ -608,6 +791,8 @@
           away,
           competition,
           kickoff,
+          matchday,
+          date,
           result: null,
           predictions,
         });
@@ -657,6 +842,7 @@
             throw new Error("Invalid format");
           }
           state = parsed;
+          normalizeState(state);
           saveState();
           render();
           closeModal("dataModal");
