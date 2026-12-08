@@ -83,8 +83,13 @@
     <!-- Leaderboard -->
     <section class="glass rounded-xl overflow-hidden">
       <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-        <h2 class="text-base font-semibold text-white">Model Leaderboard</h2>
-        <span class="text-xs text-slate-400">Sorted by accuracy %, then total correct</span>
+        <div>
+          <h2 class="text-base font-semibold text-white">Model Leaderboard</h2>
+          <span class="text-xs text-slate-400">Sorted by accuracy %, then total correct &bull; Click a logo box to upload a PNG/JPG</span>
+        </div>
+        <button id="toggleEditModeBtn" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
+          Edit Models
+        </button>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-sm">
@@ -134,13 +139,39 @@
   <div id="modelModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50">
     <div class="glass rounded-xl max-w-md w-full p-5 space-y-4">
       <div class="flex items-center justify-between">
-        <h3 class="text-lg font-semibold text-white">Add Model</h3>
+        <h3 id="modelModalTitle" class="text-lg font-semibold text-white">Add Model</h3>
         <button onclick="closeModal('modelModal')" class="text-slate-400 hover:text-white">&times;</button>
       </div>
       <form id="addModelForm" class="space-y-4">
+        <input type="hidden" id="editModelId" />
+        <div class="flex items-center gap-4">
+          <label class="logo-drop w-16 h-16 shrink-0 rounded-lg border border-dashed border-slate-600 hover:border-indigo-400 bg-slate-900 flex items-center justify-center overflow-hidden cursor-pointer" title="Upload logo (PNG/JPG)">
+            <img id="modelLogoPreview" class="hidden w-full h-full object-contain" alt="" />
+            <span id="modelLogoPlaceholder" class="text-[10px] text-slate-500 text-center leading-tight px-1">+ Logo</span>
+            <input id="modelLogoInput" type="file" accept="image/png,image/jpeg" class="hidden" />
+          </label>
+          <div class="text-xs text-slate-400 space-y-1">
+            <div>Logo image (PNG or JPG, max 2 MB)</div>
+            <button type="button" id="removeLogoBtn" class="hidden text-rose-400 hover:text-rose-300">Remove logo</button>
+          </div>
+        </div>
         <div>
           <label class="block text-xs text-slate-400 mb-1">Model Name</label>
           <input id="modelNameInput" required placeholder="e.g. Claude, GPT, Argon" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Provider</label>
+            <input id="modelProviderInput" placeholder="e.g. Anthropic" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Version</label>
+            <input id="modelVersionInput" placeholder="e.g. v2.1" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Notes</label>
+          <textarea id="modelNotesInput" rows="2" placeholder="Optional notes about this model" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white"></textarea>
         </div>
         <div>
           <label class="block text-xs text-slate-400 mb-1">Badge Color</label>
@@ -148,7 +179,7 @@
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" onclick="closeModal('modelModal')" class="px-3 py-2 text-xs rounded-lg bg-slate-800 text-slate-300">Cancel</button>
-          <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white">Add Model</button>
+          <button type="submit" id="modelSubmitBtn" class="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white">Add Model</button>
         </div>
       </form>
     </div>
@@ -227,8 +258,12 @@
     </div>
   </div>
 
+  <input id="rowLogoInput" type="file" accept="image/png,image/jpeg" class="hidden" />
+
   <script>
     const API_URL = "/api/tracker";
+    const LOGO_API = "/api/model-logo";
+    const MAX_LOGO_BYTES = 2 * 1024 * 1024;
     const LOCAL_CACHE_KEY = "model_tracker_blobs_cache_v1";
 
     const UCL = "UEFA Champions League";
@@ -337,6 +372,9 @@
     let activeMatchday = 6;
     let searchQuery = "";
     let saveTimer = null;
+    let editMode = false;
+    let rowLogoTargetId = null;
+    let pendingLogo = undefined; // undefined = unchanged, null = remove, File = new upload
 
     function setSyncStatus(mode, text) {
       const dot = document.getElementById("syncDot");
@@ -469,10 +507,22 @@
       lb.innerHTML = stats.map(({ model, correct, wrong, graded, pct, streak }) => `
         <tr class="hover:bg-slate-800/30">
           <td class="px-5 py-3 font-medium text-white">
-            <span class="inline-flex items-center gap-2">
-              <span class="w-2.5 h-2.5 rounded-full" style="background:${model.color}"></span>
-              ${escapeHtml(model.name)}
-            </span>
+            <div class="flex items-center gap-3">
+              <button onclick="pickRowLogo('${model.id}')" title="${model.logo ? "Change logo" : "Add logo (PNG/JPG)"}"
+                class="w-9 h-9 shrink-0 rounded-lg overflow-hidden flex items-center justify-center bg-slate-900 border ${model.logo ? "border-slate-700" : "border-dashed border-slate-600"} hover:border-indigo-400">
+                ${model.logo
+                  ? `<img src="${escapeHtml(model.logo)}" alt="${escapeHtml(model.name)} logo" class="w-full h-full object-contain" />`
+                  : `<span class="text-slate-500 text-base leading-none">+</span>`}
+              </button>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${model.color}"></span>
+                  <span>${escapeHtml(model.name)}</span>
+                </div>
+                ${model.provider || model.version ? `<div class="text-[11px] text-slate-400 font-normal">${escapeHtml([model.provider, model.version].filter(Boolean).join(" · "))}</div>` : ""}
+                ${editMode && model.notes ? `<div class="text-[11px] text-slate-500 font-normal max-w-xs truncate" title="${escapeHtml(model.notes)}">${escapeHtml(model.notes)}</div>` : ""}
+              </div>
+            </div>
           </td>
           <td class="px-4 py-3 text-center text-emerald-400 font-semibold">${correct}</td>
           <td class="px-4 py-3 text-center text-rose-400 font-semibold">${wrong}</td>
@@ -490,8 +540,11 @@
               ${streak}
             </span>
           </td>
-          <td class="px-5 py-3 text-right">
-            <button onclick="deleteModel('${model.id}')" class="text-xs text-slate-500 hover:text-rose-400">Remove</button>
+          <td class="px-5 py-3 text-right whitespace-nowrap">
+            ${editMode
+              ? `<button onclick="openEditModel('${model.id}')" class="text-xs font-semibold px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white mr-2">Edit</button>
+                 <button onclick="deleteModel('${model.id}')" class="text-xs text-slate-500 hover:text-rose-400">Remove</button>`
+              : `<button onclick="openEditModel('${model.id}')" class="text-xs text-slate-400 hover:text-white">Edit</button>`}
           </td>
         </tr>
       `).join("");
@@ -617,7 +670,9 @@
           return `
             <div class="flex items-center justify-between gap-2 py-1.5 px-2.5 rounded-lg bg-slate-900/60">
               <div class="flex items-center gap-2 min-w-0">
-                <span class="w-2 h-2 rounded-full shrink-0" style="background:${mod.color}"></span>
+                ${mod.logo
+                  ? `<img src="${escapeHtml(mod.logo)}" alt="" class="w-4 h-4 rounded-sm object-contain shrink-0" />`
+                  : `<span class="w-2 h-2 rounded-full shrink-0" style="background:${mod.color}"></span>`}
                 <span class="text-xs font-medium text-slate-200 truncate">${escapeHtml(mod.name)}</span>
               </div>
               <div class="flex items-center gap-2 shrink-0">
@@ -692,6 +747,7 @@
       if (!confirm("Remove this model and its predictions?")) return;
       state.models = state.models.filter((m) => m.id !== modelId);
       state.matches.forEach((m) => delete m.predictions[modelId]);
+      fetch(`${LOGO_API}/${encodeURIComponent(modelId)}`, { method: "DELETE" }).catch(() => {});
       saveState();
       render();
     }
@@ -756,7 +812,7 @@
 
     // Event Listeners
     document.getElementById("refreshCloudBtn").addEventListener("click", loadFromCloud);
-    document.getElementById("openAddModelBtn").addEventListener("click", () => openModal("modelModal"));
+    document.getElementById("openAddModelBtn").addEventListener("click", openAddModel);
     document.getElementById("openDataBtn").addEventListener("click", () => openModal("dataModal"));
 
     function fillMatchdaySelect(selected) {
@@ -779,13 +835,165 @@
 
     document.getElementById("openAddMatchBtn").addEventListener("click", openAddMatch);
 
-    document.getElementById("addModelForm").addEventListener("submit", (e) => {
+    // ---- Model add / edit ----
+    function setLogoPreview(src) {
+      const img = document.getElementById("modelLogoPreview");
+      const ph = document.getElementById("modelLogoPlaceholder");
+      const rm = document.getElementById("removeLogoBtn");
+      if (src) {
+        img.src = src;
+        img.classList.remove("hidden");
+        ph.classList.add("hidden");
+        rm.classList.remove("hidden");
+      } else {
+        img.removeAttribute("src");
+        img.classList.add("hidden");
+        ph.classList.remove("hidden");
+        rm.classList.add("hidden");
+      }
+    }
+
+    function openAddModel() {
+      document.getElementById("addModelForm").reset();
+      document.getElementById("editModelId").value = "";
+      document.getElementById("modelModalTitle").textContent = "Add Model";
+      document.getElementById("modelSubmitBtn").textContent = "Add Model";
+      pendingLogo = undefined;
+      setLogoPreview(null);
+      openModal("modelModal");
+    }
+
+    function openEditModel(modelId) {
+      const m = state.models.find((x) => x.id === modelId);
+      if (!m) return;
+      document.getElementById("addModelForm").reset();
+      document.getElementById("editModelId").value = m.id;
+      document.getElementById("modelModalTitle").textContent = "Edit Model";
+      document.getElementById("modelSubmitBtn").textContent = "Save Changes";
+      document.getElementById("modelNameInput").value = m.name || "";
+      document.getElementById("modelProviderInput").value = m.provider || "";
+      document.getElementById("modelVersionInput").value = m.version || "";
+      document.getElementById("modelNotesInput").value = m.notes || "";
+      document.getElementById("modelColorInput").value = m.color || "#10b981";
+      pendingLogo = undefined;
+      setLogoPreview(m.logo || null);
+      openModal("modelModal");
+    }
+
+    function validateLogo(file) {
+      if (!file) return false;
+      if (!["image/png", "image/jpeg"].includes(file.type)) {
+        alert("Please choose a PNG or JPG image.");
+        return false;
+      }
+      if (file.size > MAX_LOGO_BYTES) {
+        alert("Logo must be 2 MB or smaller.");
+        return false;
+      }
+      return true;
+    }
+
+    async function uploadLogo(modelId, file) {
+      const res = await fetch(`${LOGO_API}/${encodeURIComponent(modelId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      return json.url;
+    }
+
+    async function removeLogo(modelId) {
+      await fetch(`${LOGO_API}/${encodeURIComponent(modelId)}`, { method: "DELETE" });
+    }
+
+    document.getElementById("modelLogoInput").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!validateLogo(file)) return;
+      pendingLogo = file;
+      setLogoPreview(URL.createObjectURL(file));
+    });
+
+    document.getElementById("removeLogoBtn").addEventListener("click", () => {
+      pendingLogo = null;
+      setLogoPreview(null);
+    });
+
+    // Leaderboard logo boxes: click to upload directly
+    function pickRowLogo(modelId) {
+      rowLogoTargetId = modelId;
+      document.getElementById("rowLogoInput").click();
+    }
+
+    document.getElementById("rowLogoInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      const model = state.models.find((m) => m.id === rowLogoTargetId);
+      if (!model || !validateLogo(file)) return;
+      setSyncStatus("saving", "Uploading logo...");
+      try {
+        model.logo = await uploadLogo(model.id, file);
+        saveState();
+        render();
+      } catch (err) {
+        setSyncStatus("error", "Logo upload failed");
+        alert(`Logo upload failed: ${err.message}`);
+      }
+    });
+
+    document.getElementById("toggleEditModeBtn").addEventListener("click", () => {
+      editMode = !editMode;
+      const btn = document.getElementById("toggleEditModeBtn");
+      btn.textContent = editMode ? "Done Editing" : "Edit Models";
+      btn.className = `px-3 py-1.5 text-xs font-medium rounded-lg border ${
+        editMode ? "bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-500" : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+      }`;
+      render();
+    });
+
+    document.getElementById("addModelForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const editId = document.getElementById("editModelId").value;
       const name = document.getElementById("modelNameInput").value.trim();
-      const color = document.getElementById("modelColorInput").value;
       if (!name) return;
-      const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString(36)}`;
-      state.models.push({ id, name, color });
+      const fields = {
+        name,
+        color: document.getElementById("modelColorInput").value,
+        provider: document.getElementById("modelProviderInput").value.trim(),
+        version: document.getElementById("modelVersionInput").value.trim(),
+        notes: document.getElementById("modelNotesInput").value.trim(),
+      };
+
+      let model;
+      if (editId) {
+        model = state.models.find((m) => m.id === editId);
+        if (!model) return;
+        Object.assign(model, fields);
+      } else {
+        const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString(36)}`;
+        model = { id, ...fields };
+        state.models.push(model);
+      }
+
+      const submitBtn = document.getElementById("modelSubmitBtn");
+      submitBtn.disabled = true;
+      try {
+        if (pendingLogo instanceof File) {
+          setSyncStatus("saving", "Uploading logo...");
+          model.logo = await uploadLogo(model.id, pendingLogo);
+        } else if (pendingLogo === null && model.logo) {
+          await removeLogo(model.id).catch(() => {});
+          delete model.logo;
+        }
+      } catch (err) {
+        alert(`Model saved, but the logo upload failed: ${err.message}`);
+      } finally {
+        submitBtn.disabled = false;
+      }
+
+      pendingLogo = undefined;
       document.getElementById("addModelForm").reset();
       closeModal("modelModal");
       saveState();
