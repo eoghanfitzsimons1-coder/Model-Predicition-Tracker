@@ -221,7 +221,7 @@
           <input id="importJsonInput" type="file" accept=".json" class="hidden" />
         </label>
         <button id="resetDefaultBtn" class="w-full py-2 px-3 text-xs font-semibold rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 border border-rose-800/60">
-          Reset to UCL Matchday 6 Slate
+          Reset to Default Slate
         </button>
       </div>
     </div>
@@ -232,8 +232,10 @@
     const LOCAL_CACHE_KEY = "model_tracker_blobs_cache_v1";
 
     const UCL = "UEFA Champions League";
+    const EPL = "Premier League";
     const COMPETITIONS = [
-      { id: "ucl", name: UCL, match: /champions league|\bucl\b/i, matchdays: [6, 7, 8] },
+      { id: "ucl", name: UCL, short: "UCL", match: /champions league|\bucl\b/i, matchdays: [6, 7, 8] },
+      { id: "epl", name: EPL, short: "PL", match: /^(english )?premier league$|\bepl\b/i, matchdays: [15, 16, 17] },
     ];
     const OTHER_TAB = "other";
 
@@ -254,6 +256,24 @@
     ];
     const MIGRATION_MD6_WED = "ucl-md6-wednesday-v1";
 
+    const pl = (id, date, kickoff, home, away, predictions = {}) =>
+      ({ id, competition: EPL, matchday: 15, date, kickoff, home, away, result: null, predictions });
+
+    // Premier League Matchweek 15 — Sat 12 to Mon 14 Dec 2026 (predictions entered manually)
+    const EPL_MD15 = [
+      pl("epl-15-1", "2026-12-12", "3:00 PM GMT", "Fulham", "Brentford"),
+      pl("epl-15-2", "2026-12-12", "3:00 PM GMT", "Ipswich Town", "Newcastle United"),
+      pl("epl-15-3", "2026-12-12", "3:00 PM GMT", "Liverpool", "Leeds United"),
+      pl("epl-15-4", "2026-12-12", "5:30 PM GMT", "Manchester City", "Chelsea"),
+      pl("epl-15-5", "2026-12-13", "2:00 PM GMT", "Arsenal", "AFC Bournemouth"),
+      pl("epl-15-6", "2026-12-13", "2:00 PM GMT", "Brighton & Hove Albion", "Everton"),
+      pl("epl-15-7", "2026-12-13", "2:00 PM GMT", "Sunderland", "Nottingham Forest"),
+      pl("epl-15-8", "2026-12-13", "4:30 PM GMT", "Coventry City", "Aston Villa"),
+      pl("epl-15-9", "2026-12-13", "7:00 PM GMT", "Crystal Palace", "Manchester United"),
+      pl("epl-15-10", "2026-12-14", "8:00 PM GMT", "Hull City", "Tottenham Hotspur"),
+    ];
+    const MIGRATION_EPL_MD15 = "epl-md15-v1";
+
     const DEFAULT_STATE = {
       models: [
         { id: "hydrogen", name: "Hydrogen", color: "#06b6d4" },
@@ -270,12 +290,13 @@
         fx("ucl-8", "2026-12-08", "8:00 PM GMT", "SSC Napoli", "Club Brugge", { hydrogen: "AWAY", neon: "DRAW" }),
         fx("ucl-9", "2026-12-08", "8:00 PM GMT", "AEK Athens", "Galatasaray", { hydrogen: "AWAY", neon: "AWAY" }),
         ...UCL_MD6_WEDNESDAY,
+        ...EPL_MD15,
       ],
-      migrations: [MIGRATION_MD6_WED],
+      migrations: [MIGRATION_MD6_WED, MIGRATION_EPL_MD15],
     };
 
     // Brings older saved data up to date: tags UCL fixtures with competition/matchday/date
-    // and adds Wednesday's Matchday 6 fixtures once. Returns true if anything changed.
+    // and adds Wednesday's Matchday 6 and Premier League Matchweek 15 fixtures once. Returns true if anything changed.
     function normalizeState(s) {
       let changed = false;
       if (!Array.isArray(s.migrations)) { s.migrations = []; changed = true; }
@@ -297,6 +318,14 @@
           if (!ids.has(f.id)) s.matches.push(structuredClone(f));
         }
         s.migrations.push(MIGRATION_MD6_WED);
+        changed = true;
+      }
+      if (!s.migrations.includes(MIGRATION_EPL_MD15)) {
+        const ids = new Set(s.matches.map((m) => m.id));
+        for (const f of EPL_MD15) {
+          if (!ids.has(f.id)) s.matches.push(structuredClone(f));
+        }
+        s.migrations.push(MIGRATION_EPL_MD15);
         changed = true;
       }
       return changed;
@@ -604,7 +633,7 @@
             <div class="space-y-3">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(m.matchday ? `${/champions league/i.test(m.competition || "") ? "UCL" : m.competition} · MD${m.matchday}` : (m.competition || "Match"))}</span>
+                  <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(m.matchday ? `${COMPETITIONS.find((c) => c.match.test(m.competition || ""))?.short || m.competition} · MD${m.matchday}` : (m.competition || "Match"))}</span>
                   ${m.kickoff ? `<span class="text-[11px] text-slate-400">${escapeHtml(m.kickoff)}</span>` : ""}
                   ${split ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">Split Pick</span>` : ""}
                 </div>
@@ -854,7 +883,7 @@
     });
 
     document.getElementById("resetDefaultBtn").addEventListener("click", () => {
-      if (!confirm("Reset models and fixtures to the default UCL Matchday 6 slate?")) return;
+      if (!confirm("Reset models and fixtures to the default slate (UCL Matchday 6 + Premier League Matchday 15)?")) return;
       state = structuredClone(DEFAULT_STATE);
       saveState();
       render();
