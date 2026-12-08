@@ -48,6 +48,7 @@ export default async (req) => {
       const payload = {
         models: body.models,
         matches: body.matches,
+        migrations: Array.isArray(body.migrations) ? body.migrations : [],
         updatedAt: new Date().toISOString(),
       };
 
