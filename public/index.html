@@ -82,6 +82,11 @@
 
     <!-- Leaderboard -->
     <section class="glass rounded-xl overflow-hidden">
+      <div class="px-5 pt-3 flex gap-1 border-b border-slate-800" id="leaderboardViewTabs">
+        <button data-lb-view="standings" class="lb-view-tab px-3 py-2 text-sm font-semibold -mb-px border-b-2 border-indigo-500 text-white">Standings</button>
+        <button data-lb-view="perfect" class="lb-view-tab px-3 py-2 text-sm font-semibold -mb-px border-b-2 border-transparent text-slate-400 hover:text-slate-200">Perfect Days</button>
+      </div>
+      <div id="lbStandingsView">
       <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
         <div>
           <h2 class="text-base font-semibold text-white">Model Leaderboard</h2>
@@ -106,6 +111,17 @@
           </thead>
           <tbody id="leaderboardBody" class="divide-y divide-slate-800/80"></tbody>
         </table>
+      </div>
+      </div>
+      <div id="lbPerfectView" class="hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-white">Perfect Days</h2>
+            <span class="text-xs text-slate-400">Week by week: a &#9733; means the model called every fixture that day correctly &bull; Premier League Monday games count towards Sunday</span>
+          </div>
+          <div id="perfectCompFilter" class="flex flex-wrap gap-1.5"></div>
+        </div>
+        <div id="perfectDaysBody" class="overflow-x-auto"></div>
       </div>
     </section>
 
@@ -268,9 +284,11 @@
 
     const UCL = "UEFA Champions League";
     const EPL = "Premier League";
+    const UEL = "UEFA Europa League";
     const COMPETITIONS = [
       { id: "ucl", name: UCL, short: "UCL", match: /champions league|\bucl\b/i, matchdays: [6, 7, 8] },
-      { id: "epl", name: EPL, short: "PL", match: /^(english )?premier league$|\bepl\b/i, matchdays: [15, 16, 17] },
+      { id: "uel", name: UEL, short: "UEL", match: /europa league|\buel\b/i, matchdays: [6, 7, 8] },
+      { id: "epl", name: EPL, short: "PL", match: /^(english )?premier league$|\bepl\b/i, matchdays: [15, 16, 17, 18], mondayCountsAsSunday: true },
     ];
     const OTHER_TAB = "other";
 
@@ -309,6 +327,67 @@
     ];
     const MIGRATION_EPL_MD15 = "epl-md15-v1";
 
+    const uel = (id, kickoff, home, away) =>
+      ({ id, competition: UEL, matchday: 6, date: "2026-12-10", kickoff, home, away, result: null, predictions: {} });
+
+    // UEFA Europa League Matchday 6 — all 18 fixtures are on Thursday 10 Dec 2026 (none on Friday 11 Dec)
+    const UEL_MD6 = [
+      uel("uel-6-1", "5:45 PM GMT", "AZ Alkmaar", "SK Sturm Graz"),
+      uel("uel-6-2", "5:45 PM GMT", "Marseille", "Celta Vigo"),
+      uel("uel-6-3", "5:45 PM GMT", "Jagiellonia Białystok", "Crystal Palace"),
+      uel("uel-6-4", "5:45 PM GMT", "Stade Rennais", "Dinamo Zagreb"),
+      uel("uel-6-5", "5:45 PM GMT", "Omonia Nicosia", "Celtic"),
+      uel("uel-6-6", "5:45 PM GMT", "Hapoel Be'er Sheva", "Juventus"),
+      uel("uel-6-7", "5:45 PM GMT", "Ararat-Armenia", "NEC Nijmegen"),
+      uel("uel-6-8", "5:45 PM GMT", "Anderlecht", "TSG Hoffenheim"),
+      uel("uel-6-9", "8:00 PM GMT", "Lyon", "Union Saint-Gilloise"),
+      uel("uel-6-10", "8:00 PM GMT", "Lech Poznań", "Ferencváros"),
+      uel("uel-6-11", "8:00 PM GMT", "NK Celje", "Olympiacos"),
+      uel("uel-6-12", "8:00 PM GMT", "AFC Bournemouth", "Viktoria Plzeň"),
+      uel("uel-6-13", "8:00 PM GMT", "RB Salzburg", "Sparta Prague"),
+      uel("uel-6-14", "8:00 PM GMT", "Real Sociedad", "Torreense"),
+      uel("uel-6-15", "8:00 PM GMT", "Benfica", "OFI Crete"),
+      uel("uel-6-16", "8:00 PM GMT", "Bayer Leverkusen", "Beşiktaş"),
+      uel("uel-6-17", "8:00 PM GMT", "AC Milan", "Sunderland"),
+      uel("uel-6-18", "8:00 PM GMT", "Levski Sofia", "Lillestrøm"),
+    ];
+    const MIGRATION_UEL_MD6 = "uel-md6-v1";
+
+    const plmd = (md, n, date, kickoff, home, away) =>
+      ({ id: `epl-${md}-${n}`, competition: EPL, matchday: md, date, kickoff, home, away, result: null, predictions: {} });
+
+    // Premier League Matchweeks 17 (26–27 Dec 2026) and 18 (29–30 Dec 2026)
+    const EPL_MD17_18 = [
+      plmd(17, 1, "2026-12-26", "12:30 PM GMT", "Aston Villa", "Leeds United"),
+      plmd(17, 2, "2026-12-26", "3:00 PM GMT", "Everton", "Sunderland"),
+      plmd(17, 3, "2026-12-26", "3:00 PM GMT", "Fulham", "Brighton & Hove Albion"),
+      plmd(17, 4, "2026-12-26", "3:00 PM GMT", "Ipswich Town", "Brentford"),
+      plmd(17, 5, "2026-12-26", "3:00 PM GMT", "Tottenham Hotspur", "AFC Bournemouth"),
+      plmd(17, 6, "2026-12-26", "5:30 PM GMT", "Hull City", "Liverpool"),
+      plmd(17, 7, "2026-12-26", "8:00 PM GMT", "Newcastle United", "Manchester City"),
+      plmd(17, 8, "2026-12-27", "2:00 PM GMT", "Coventry City", "Chelsea"),
+      plmd(17, 9, "2026-12-27", "4:30 PM GMT", "Manchester United", "Nottingham Forest"),
+      plmd(17, 10, "2026-12-27", "7:00 PM GMT", "Crystal Palace", "Arsenal"),
+      plmd(18, 1, "2026-12-29", "7:30 PM GMT", "Hull City", "Leeds United"),
+      plmd(18, 2, "2026-12-29", "7:30 PM GMT", "Tottenham Hotspur", "Brighton & Hove Albion"),
+      plmd(18, 3, "2026-12-29", "8:15 PM GMT", "Everton", "Manchester City"),
+      plmd(18, 4, "2026-12-30", "7:30 PM GMT", "Coventry City", "Brentford"),
+      plmd(18, 5, "2026-12-30", "7:30 PM GMT", "Crystal Palace", "AFC Bournemouth"),
+      plmd(18, 6, "2026-12-30", "7:30 PM GMT", "Fulham", "Arsenal"),
+      plmd(18, 7, "2026-12-30", "7:30 PM GMT", "Manchester United", "Sunderland"),
+      plmd(18, 8, "2026-12-30", "7:30 PM GMT", "Newcastle United", "Nottingham Forest"),
+      plmd(18, 9, "2026-12-30", "8:15 PM GMT", "Aston Villa", "Liverpool"),
+      plmd(18, 10, "2026-12-30", "8:15 PM GMT", "Ipswich Town", "Chelsea"),
+    ];
+    const MIGRATION_EPL_MD17_18 = "epl-md17-18-v1";
+
+    const SEED_BATCHES = [
+      [MIGRATION_MD6_WED, UCL_MD6_WEDNESDAY],
+      [MIGRATION_EPL_MD15, EPL_MD15],
+      [MIGRATION_UEL_MD6, UEL_MD6],
+      [MIGRATION_EPL_MD17_18, EPL_MD17_18],
+    ];
+
     const DEFAULT_STATE = {
       models: [
         { id: "hydrogen", name: "Hydrogen", color: "#06b6d4" },
@@ -326,8 +405,10 @@
         fx("ucl-9", "2026-12-08", "8:00 PM GMT", "AEK Athens", "Galatasaray", { hydrogen: "AWAY", neon: "AWAY" }),
         ...UCL_MD6_WEDNESDAY,
         ...EPL_MD15,
+        ...UEL_MD6,
+        ...EPL_MD17_18,
       ],
-      migrations: [MIGRATION_MD6_WED, MIGRATION_EPL_MD15],
+      migrations: SEED_BATCHES.map(([key]) => key),
     };
 
     // Brings older saved data up to date: tags UCL fixtures with competition/matchday/date
@@ -347,20 +428,13 @@
         if (/^ucl-[1-9]$/.test(m.id) && !m.date) { m.date = "2026-12-08"; changed = true; }
         if (/^ucl-[1-9]$/.test(m.id) && m.matchday == null) { m.matchday = 6; changed = true; }
       }
-      if (!s.migrations.includes(MIGRATION_MD6_WED)) {
+      for (const [key, fixtures] of SEED_BATCHES) {
+        if (s.migrations.includes(key)) continue;
         const ids = new Set(s.matches.map((m) => m.id));
-        for (const f of UCL_MD6_WEDNESDAY) {
+        for (const f of fixtures) {
           if (!ids.has(f.id)) s.matches.push(structuredClone(f));
         }
-        s.migrations.push(MIGRATION_MD6_WED);
-        changed = true;
-      }
-      if (!s.migrations.includes(MIGRATION_EPL_MD15)) {
-        const ids = new Set(s.matches.map((m) => m.id));
-        for (const f of EPL_MD15) {
-          if (!ids.has(f.id)) s.matches.push(structuredClone(f));
-        }
-        s.migrations.push(MIGRATION_EPL_MD15);
+        s.migrations.push(key);
         changed = true;
       }
       return changed;
@@ -549,6 +623,7 @@
         </tr>
       `).join("");
 
+      renderPerfectDays();
       renderTabs();
 
       // Matches (scoped to the active competition / matchday tab)
@@ -595,6 +670,174 @@
         ${renderMatchCards(g.items)}
       `).join("");
     }
+
+    // ---- Perfect Days tracker ----
+    let lbView = "standings";
+    let perfectComp = "all";
+
+    function isoAddDays(iso, n) {
+      const d = new Date(`${iso}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function isoWeekday(iso) {
+      return new Date(`${iso}T12:00:00Z`).getUTCDay(); // 0 = Sunday, 1 = Monday
+    }
+
+    // The day a fixture counts towards. Premier League Monday games roll into Sunday's total.
+    function trackerDay(m, comp) {
+      if (comp && comp.mondayCountsAsSunday && isoWeekday(m.date) === 1) return isoAddDays(m.date, -1);
+      return m.date;
+    }
+
+    // Week starts on Monday; uses the tracker day, so a rolled-back Monday stays in its Sunday's week.
+    function weekStart(iso) {
+      const wd = isoWeekday(iso);
+      return isoAddDays(iso, -((wd + 6) % 7));
+    }
+
+    function shortDate(iso) {
+      const d = new Date(`${iso}T12:00:00Z`);
+      return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    }
+
+    function computePerfectDays() {
+      const days = new Map();
+      for (const m of state.matches) {
+        if (!m.date) continue;
+        const comp = COMPETITIONS.find((c) => c.match.test(m.competition || ""));
+        const compId = comp ? comp.id : OTHER_TAB;
+        if (perfectComp !== "all" && compId !== perfectComp) continue;
+        const day = trackerDay(m, comp);
+        const key = `${day}|${compId}`;
+        if (!days.has(key)) days.set(key, { day, compId, comp, matches: [] });
+        days.get(key).matches.push(m);
+      }
+
+      const rows = [...days.values()].map((d) => {
+        const graded = d.matches.filter((m) => m.result).length;
+        const total = d.matches.length;
+        const complete = graded === total;
+        const cells = {};
+        for (const model of state.models) {
+          let correct = 0, wrong = 0, missing = 0;
+          for (const m of d.matches) {
+            const pred = m.predictions[model.id];
+            if (!m.result) continue;
+            if (!pred) missing++;
+            else if (pred === m.result) correct++;
+            else wrong++;
+          }
+          const status = wrong || missing ? "miss" : complete ? (correct ? "perfect" : "none") : graded ? "alive" : "pending";
+          cells[model.id] = { correct, graded, status };
+        }
+        const rolled = d.comp?.mondayCountsAsSunday && d.matches.some((m) => m.date !== d.day);
+        return { ...d, graded, total, complete, cells, rolled };
+      }).sort((a, b) => a.day.localeCompare(b.day) || a.compId.localeCompare(b.compId));
+
+      const weeks = [];
+      for (const r of rows) {
+        const ws = weekStart(r.day);
+        let w = weeks.find((x) => x.start === ws);
+        if (!w) weeks.push((w = { start: ws, rows: [] }));
+        w.rows.push(r);
+      }
+      return weeks;
+    }
+
+    function renderPerfectDays() {
+      const compOpts = [{ id: "all", short: "All" }, ...COMPETITIONS.map((c) => ({ id: c.id, short: c.short }))];
+      document.getElementById("perfectCompFilter").innerHTML = compOpts.map((c) => `
+        <button onclick="selectPerfectComp('${c.id}')" class="px-2.5 py-1 text-xs font-medium rounded-lg ${
+          c.id === perfectComp ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+        }">${escapeHtml(c.short)}</button>`).join("");
+
+      const body = document.getElementById("perfectDaysBody");
+      const weeks = computePerfectDays();
+      if (!weeks.length || !state.models.length) {
+        body.innerHTML = `<div class="p-8 text-center text-sm text-slate-400">No fixtures to track yet.</div>`;
+        return;
+      }
+
+      const totals = Object.fromEntries(state.models.map((m) => [m.id, 0]));
+      weeks.forEach((w) => w.rows.forEach((r) => {
+        for (const id in r.cells) if (r.cells[id].status === "perfect") totals[id]++;
+      }));
+
+      const cell = (c) => {
+        if (c.status === "perfect") return `<span class="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded bg-amber-400/15 text-amber-300" title="Perfect day">&#9733; ${c.correct}/${c.graded}</span>`;
+        if (c.status === "miss") return `<span class="text-xs text-rose-400/80">${c.correct}/${c.graded}</span>`;
+        if (c.status === "alive") return `<span class="text-xs text-emerald-400" title="All correct so far, results still pending">${c.correct}/${c.graded} &hellip;</span>`;
+        return `<span class="text-xs text-slate-600">—</span>`;
+      };
+
+      const modelHead = state.models.map((m) => `
+        <th class="px-3 py-3 text-center whitespace-nowrap">
+          <div class="flex items-center justify-center gap-1.5">
+            ${m.logo ? `<img src="${escapeHtml(m.logo)}" alt="" class="w-4 h-4 rounded-sm object-contain" />` : `<span class="w-2 h-2 rounded-full" style="background:${m.color}"></span>`}
+            <span>${escapeHtml(m.name)}</span>
+          </div>
+        </th>`).join("");
+
+      const compLabel = (r) => r.comp ? r.comp.short : "Other";
+      const colSpan = state.models.length + 2;
+
+      body.innerHTML = `
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-900/60 text-xs uppercase text-slate-400">
+            <tr>
+              <th class="px-5 py-3">Day</th>
+              <th class="px-3 py-3 text-center">Graded</th>
+              ${modelHead}
+            </tr>
+          </thead>
+          <tbody>
+            ${weeks.map((w) => `
+              <tr class="bg-slate-900/40">
+                <td colspan="${colSpan}" class="px-5 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Week of ${escapeHtml(shortDate(w.start))}
+                </td>
+              </tr>
+              ${w.rows.map((r) => `
+                <tr class="border-t border-slate-800/60 hover:bg-slate-800/30">
+                  <td class="px-5 py-2.5 whitespace-nowrap">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(compLabel(r))}</span>
+                      <span class="text-sm text-white">${escapeHtml(shortDate(r.day))}</span>
+                      ${r.rolled ? `<span class="text-[10px] text-slate-500" title="Includes Monday fixtures">+ Mon</span>` : ""}
+                    </div>
+                  </td>
+                  <td class="px-3 py-2.5 text-center text-xs ${r.complete ? "text-slate-300" : "text-slate-500"}">${r.graded}/${r.total}</td>
+                  ${state.models.map((m) => `<td class="px-3 py-2.5 text-center">${cell(r.cells[m.id])}</td>`).join("")}
+                </tr>`).join("")}
+            `).join("")}
+          </tbody>
+          <tfoot class="border-t border-slate-700 bg-slate-900/60">
+            <tr>
+              <td class="px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-300" colspan="2">Perfect days</td>
+              ${state.models.map((m) => `<td class="px-3 py-3 text-center text-sm font-bold ${totals[m.id] ? "text-amber-300" : "text-slate-500"}">${totals[m.id]}</td>`).join("")}
+            </tr>
+          </tfoot>
+        </table>`;
+    }
+
+    function selectPerfectComp(id) {
+      perfectComp = id;
+      renderPerfectDays();
+    }
+
+    document.querySelectorAll(".lb-view-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        lbView = btn.dataset.lbView;
+        document.querySelectorAll(".lb-view-tab").forEach((b) => {
+          const active = b.dataset.lbView === lbView;
+          b.className = `lb-view-tab px-3 py-2 text-sm font-semibold -mb-px border-b-2 ${active ? "border-indigo-500 text-white" : "border-transparent text-slate-400 hover:text-slate-200"}`;
+        });
+        document.getElementById("lbStandingsView").classList.toggle("hidden", lbView !== "standings");
+        document.getElementById("lbPerfectView").classList.toggle("hidden", lbView !== "perfect");
+      });
+    });
 
     function inActiveTab(m) {
       const comp = COMPETITIONS.find((c) => c.match.test(m.competition || ""));
@@ -1091,7 +1334,7 @@
     });
 
     document.getElementById("resetDefaultBtn").addEventListener("click", () => {
-      if (!confirm("Reset models and fixtures to the default slate (UCL Matchday 6 + Premier League Matchday 15)?")) return;
+      if (!confirm("Reset models and fixtures to the default slate (UCL & Europa League Matchday 6 + Premier League Matchdays 15, 17 & 18)?")) return;
       state = structuredClone(DEFAULT_STATE);
       saveState();
       render();
