@@ -1,0 +1,1906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expected Consensus (xC) — Prediction Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background-color: #090d16;
+      color: #f1f5f9;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+    .glass {
+      background: rgba(17, 24, 39, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      backdrop-filter: blur(10px);
+    }
+    .pill-btn {
+      transition: all 0.15s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-16">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-3 flex-wrap">
+          <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            Expected Consensus (xC) — Prediction Tracker
+          </h1>
+          <span id="syncBadge" class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+            <span id="syncDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+            <span id="syncText">Connecting...</span>
+          </span>
+        </div>
+        <p class="text-sm text-slate-400 mt-1">
+          Win / Draw / Loss accuracy benchmark &bull; Persisted with Netlify Blobs
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="refreshCloudBtn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
+          Sync Cloud
+        </button>
+        <button id="openBulkImportBtn" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-500 text-white">
+          Bulk Import
+        </button>
+        <button id="openAddModelBtn" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white">
+          + Add Model
+        </button>
+        <button id="openAddMatchBtn" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">
+          + Add Fixture
+        </button>
+        <button id="openDataBtn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
+          Data / Backup
+        </button>
+      </div>
+    </header>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="glass rounded-xl p-4">
+        <div class="text-xs uppercase tracking-wider text-slate-400">Leading Model</div>
+        <div id="kpiLeader" class="text-xl font-bold text-white mt-1">—</div>
+        <div id="kpiLeaderSub" class="text-xs text-slate-400 mt-0.5">No graded matches</div>
+      </div>
+      <div class="glass rounded-xl p-4">
+        <div class="text-xs uppercase tracking-wider text-slate-400">Graded Fixtures</div>
+        <div id="kpiGraded" class="text-xl font-bold text-white mt-1">0 / 0</div>
+        <div id="kpiPendingSub" class="text-xs text-slate-400 mt-0.5">0 pending</div>
+      </div>
+      <div class="glass rounded-xl p-4">
+        <div class="text-xs uppercase tracking-wider text-slate-400">Split Picks</div>
+        <div id="kpiSplits" class="text-xl font-bold text-amber-400 mt-1">0</div>
+        <div id="kpiSplitsSub" class="text-xs text-slate-400 mt-0.5">Matches where models disagree</div>
+      </div>
+      <div class="glass rounded-xl p-4">
+        <div class="text-xs uppercase tracking-wider text-slate-400">AI Council</div>
+        <div id="kpiCouncil" class="text-xl font-bold text-indigo-400 mt-1">—</div>
+        <div id="kpiCouncilSub" class="text-xs text-slate-400 mt-0.5">Majority consensus</div>
+      </div>
+    </section>
+
+    <!-- Leaderboard -->
+    <section class="glass rounded-xl overflow-hidden">
+      <div class="px-5 pt-3 flex gap-1 border-b border-slate-800" id="leaderboardViewTabs">
+        <button data-lb-view="standings" class="lb-view-tab px-3 py-2 text-sm font-semibold -mb-px border-b-2 border-indigo-500 text-white">Standings</button>
+        <button data-lb-view="perfect" class="lb-view-tab px-3 py-2 text-sm font-semibold -mb-px border-b-2 border-transparent text-slate-400 hover:text-slate-200">Perfect Days</button>
+        <button data-lb-view="council" class="lb-view-tab px-3 py-2 text-sm font-semibold -mb-px border-b-2 border-transparent text-slate-400 hover:text-slate-200">AI Council &amp; Top Picks</button>
+      </div>
+
+      <!-- Standings View -->
+      <div id="lbStandingsView">
+        <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-semibold text-white">Model Leaderboard</h2>
+            <span class="text-xs text-slate-400">Sorted by accuracy %, then total correct &bull; Brier score (lower is better) populates once probabilities are imported</span>
+          </div>
+          <button id="toggleEditModeBtn" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
+            Edit Models
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-900/60 text-xs uppercase text-slate-400">
+              <tr>
+                <th class="px-5 py-3">Model</th>
+                <th class="px-4 py-3 text-center">Correct</th>
+                <th class="px-4 py-3 text-center">Wrong</th>
+                <th class="px-4 py-3 text-center">Graded</th>
+                <th class="px-4 py-3">Accuracy</th>
+                <th class="px-4 py-3 text-center" title="Mean Brier Score (lower is better; requires H/D/A %)">Brier</th>
+                <th class="px-4 py-3 text-center">Streak</th>
+                <th class="px-5 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboardBody" class="divide-y divide-slate-800/80"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Perfect Days View -->
+      <div id="lbPerfectView" class="hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-white">Perfect Days</h2>
+            <span class="text-xs text-slate-400">Week by week: a &#9733; means the model called every fixture that day correctly &bull; Premier League Monday games count towards Sunday</span>
+          </div>
+          <div id="perfectCompFilter" class="flex flex-wrap gap-1.5"></div>
+        </div>
+        <div id="perfectDaysBody" class="overflow-x-auto"></div>
+      </div>
+
+      <!-- AI Council & High-Confidence View -->
+      <div id="lbCouncilView" class="hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-white">AI Council &amp; High-Confidence Filter</h2>
+            <span class="text-xs text-slate-400">High-Confidence requires &ge;80% model agreement AND (Avg Conf &ge; 7.5 or Avg Prob &ge; 65%). Falls back to unanimous picks when no confidence data is logged.</span>
+          </div>
+        </div>
+        <div id="councilSummaryCards" class="grid grid-cols-1 sm:grid-cols-3 gap-4 p-5 border-b border-slate-800 bg-slate-900/30"></div>
+        <div id="councilTableBody" class="overflow-x-auto"></div>
+      </div>
+    </section>
+
+    <!-- Competition & Matchday Tabs -->
+    <section class="space-y-3">
+      <div id="competitionTabs" class="flex flex-wrap gap-1 border-b border-slate-800"></div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div id="matchdayTabs" class="flex flex-wrap gap-2"></div>
+        <button id="copyPromptBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white border border-slate-700 hover:border-indigo-500 transition-colors">
+          Copy Matchday Prompt
+        </button>
+      </div>
+    </section>
+
+    <!-- Filters & Search -->
+    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex flex-wrap gap-2" id="filterTabs">
+        <button data-filter="all" class="filter-tab px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 text-white">All</button>
+        <button data-filter="pending" class="filter-tab px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700">Pending</button>
+        <button data-filter="graded" class="filter-tab px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700">Graded</button>
+        <button data-filter="splits" class="filter-tab px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700">Split Picks</button>
+        <button data-filter="highconf" class="filter-tab px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700">High Confidence</button>
+      </div>
+      <input
+        id="searchInput"
+        type="text"
+        placeholder="Search team or competition..."
+        class="w-full sm:w-64 px-3 py-1.5 text-sm rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+      />
+    </section>
+
+    <!-- Fixtures Grid -->
+    <section id="matchesGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></section>
+  </div>
+
+  <!-- Bulk Import Modal -->
+  <div id="bulkImportModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50">
+    <div class="glass rounded-xl max-w-3xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-semibold text-white">Bulk Import Predictions</h3>
+          <p class="text-xs text-slate-400">Paste a model's Markdown table or CSV. Matches by exact ID first, then falls back to team names.</p>
+        </div>
+        <button onclick="closeModal('bulkImportModal')" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Select Model</label>
+          <select id="bulkModelSelect" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white"></select>
+        </div>
+        <div class="flex items-end">
+          <div id="bulkStatusSummary" class="text-xs text-slate-400 pb-2">Paste table below to preview matches...</div>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Paste Markdown Table or CSV</label>
+        <textarea id="bulkPasteInput" rows="7" placeholder="| ID | Fixture | Pick (1/X/2) | Home % | Draw % | Away % | Confidence (1–10) | Key reasoning |&#10;| epl-15-1 | Fulham vs Brentford | 1 | 48 | 27 | 25 | 6 | ... |" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500"></textarea>
+      </div>
+
+      <div id="bulkPreviewWrap" class="hidden border border-slate-800 rounded-lg overflow-hidden">
+        <div class="max-h-56 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-900/80 text-slate-400 uppercase sticky top-0">
+              <tr>
+                <th class="px-3 py-2">Status</th>
+                <th class="px-3 py-2">Matched Fixture</th>
+                <th class="px-3 py-2 text-center">Pick</th>
+                <th class="px-3 py-2 text-center">H / D / A %</th>
+                <th class="px-3 py-2 text-center">Conf</th>
+              </tr>
+            </thead>
+            <tbody id="bulkPreviewBody" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeModal('bulkImportModal')" class="px-3 py-2 text-xs rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+        <button type="button" id="bulkSaveBtn" disabled class="px-4 py-2 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-40 disabled:cursor-not-allowed text-white">
+          Import Matched Predictions
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Model Modal -->
+  <div id="modelModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50">
+    <div class="glass rounded-xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="modelModalTitle" class="text-lg font-semibold text-white">Add Model</h3>
+        <button onclick="closeModal('modelModal')" class="text-slate-400 hover:text-white">&times;</button>
+      </div>
+      <form id="addModelForm" class="space-y-4">
+        <input type="hidden" id="editModelId" />
+        <div class="flex items-center gap-4">
+          <label class="logo-drop w-16 h-16 shrink-0 rounded-lg border border-dashed border-slate-600 hover:border-indigo-400 bg-slate-900 flex items-center justify-center overflow-hidden cursor-pointer" title="Upload logo (PNG/JPG)">
+            <img id="modelLogoPreview" class="hidden w-full h-full object-contain" alt="" />
+            <span id="modelLogoPlaceholder" class="text-[10px] text-slate-500 text-center leading-tight px-1">+ Logo</span>
+            <input id="modelLogoInput" type="file" accept="image/png,image/jpeg" class="hidden" />
+          </label>
+          <div class="text-xs text-slate-400 space-y-1">
+            <div>Logo image (PNG or JPG, max 2 MB)</div>
+            <button type="button" id="removeLogoBtn" class="hidden text-rose-400 hover:text-rose-300">Remove logo</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Model Name</label>
+          <input id="modelNameInput" required placeholder="e.g. Claude, GPT, Argon" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Provider</label>
+            <input id="modelProviderInput" placeholder="e.g. Anthropic" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Version</label>
+            <input id="modelVersionInput" placeholder="e.g. v2.1" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Notes</label>
+          <textarea id="modelNotesInput" rows="2" placeholder="Optional notes about this model" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Badge Color</label>
+          <input id="modelColorInput" type="color" value="#10b981" class="w-16 h-9 rounded bg-slate-900 border border-slate-700 cursor-pointer" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('modelModal')" class="px-3 py-2 text-xs rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+          <button type="submit" id="modelSubmitBtn" class="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white">Add Model</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add/Edit Match Modal -->
+  <div id="matchModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50">
+    <div class="glass rounded-xl max-w-lg w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="matchModalTitle" class="text-lg font-semibold text-white">Add Fixture</h3>
+        <button onclick="closeModal('matchModal')" class="text-slate-400 hover:text-white">&times;</button>
+      </div>
+      <form id="matchForm" class="space-y-4">
+        <input type="hidden" id="editMatchId" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Home Team</label>
+            <input id="homeTeamInput" required placeholder="e.g. Arsenal" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Away Team</label>
+            <input id="awayTeamInput" required placeholder="e.g. Chelsea" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Competition</label>
+            <input id="competitionInput" value="UEFA Champions League" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Kick-Off Time</label>
+            <input id="kickoffInput" placeholder="e.g. 8:00 PM GMT" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white" />
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Matchday</label>
+            <select id="matchdayInput" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Date</label>
+            <input id="dateInput" type="date" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white [color-scheme:dark]" />
+          </div>
+        </div>
+        <div class="space-y-2 pt-2 border-t border-slate-800">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Model Predictions</span>
+            <span class="text-[11px] text-slate-500">Pick &amp; Conf (1–10)</span>
+          </div>
+          <div id="modalModelPredictions" class="space-y-2"></div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('matchModal')" class="px-3 py-2 text-xs rounded-lg bg-slate-800 text-slate-300">Cancel</button>
+          <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">Save Fixture</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Data / Backup Modal -->
+  <div id="dataModal" class="fixed inset-0 bg-black/70 hidden items-center justify-center p-4 z-50">
+    <div class="glass rounded-xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-semibold text-white">Data &amp; Backup</h3>
+        <button onclick="closeModal('dataModal')" class="text-slate-400 hover:text-white">&times;</button>
+      </div>
+      <div class="space-y-2">
+        <button id="exportJsonBtn" class="w-full py-2 px-3 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700">
+          Export JSON Backup
+        </button>
+        <label class="block w-full py-2 px-3 text-xs font-semibold text-center rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 cursor-pointer">
+          Import JSON Backup
+          <input id="importJsonInput" type="file" accept=".json" class="hidden" />
+        </label>
+        <button id="resetDefaultBtn" class="w-full py-2 px-3 text-xs font-semibold rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 border border-rose-800/60">
+          Reset to Default Slate
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <input id="rowLogoInput" type="file" accept="image/png,image/jpeg" class="hidden" />
+
+  <script>
+    const API_URL = "/api/tracker";
+    const LOGO_API = "/api/model-logo";
+    const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+    const LOCAL_CACHE_KEY = "model_tracker_blobs_cache_v1";
+
+    const UCL = "UEFA Champions League";
+    const EPL = "Premier League";
+    const UEL = "UEFA Europa League";
+    const COMPETITIONS = [
+      { id: "ucl", name: UCL, short: "UCL", match: /champions league|\bucl\b/i, matchdays: [6, 7, 8] },
+      { id: "uel", name: UEL, short: "UEL", match: /europa league|\buel\b/i, matchdays: [6, 7, 8] },
+      { id: "epl", name: EPL, short: "PL", match: /^(english )?premier league$|\bepl\b/i, matchdays: [15, 16, 17, 18], mondayCountsAsSunday: true },
+    ];
+    const OTHER_TAB = "other";
+
+    const fx = (id, date, kickoff, home, away, predictions = {}) =>
+      ({ id, competition: UCL, matchday: 6, date, kickoff, home, away, result: null, predictions, details: {} });
+
+    const UCL_MD6_WEDNESDAY = [
+      fx("ucl-10", "2026-12-09", "5:45 PM GMT", "Real Betis", "Como 1907"),
+      fx("ucl-11", "2026-12-09", "5:45 PM GMT", "Slovan Bratislava", "Shakhtar Donetsk"),
+      fx("ucl-12", "2026-12-09", "8:00 PM GMT", "Arsenal", "Real Madrid"),
+      fx("ucl-13", "2026-12-09", "8:00 PM GMT", "Borussia Dortmund", "Inter Milan"),
+      fx("ucl-14", "2026-12-09", "8:00 PM GMT", "LASK", "Fenerbahçe"),
+      fx("ucl-15", "2026-12-09", "8:00 PM GMT", "Liverpool", "FC Porto"),
+      fx("ucl-16", "2026-12-09", "8:00 PM GMT", "PSV Eindhoven", "Atlético de Madrid"),
+      fx("ucl-17", "2026-12-09", "8:00 PM GMT", "RC Lens", "Bodø/Glimt"),
+      fx("ucl-18", "2026-12-09", "8:00 PM GMT", "VfB Stuttgart", "LOSC Lille"),
+    ];
+    const MIGRATION_MD6_WED = "ucl-md6-wednesday-v1";
+
+    const pl = (id, date, kickoff, home, away, predictions = {}) =>
+      ({ id, competition: EPL, matchday: 15, date, kickoff, home, away, result: null, predictions, details: {} });
+
+    const EPL_MD15 = [
+      pl("epl-15-1", "2026-12-12", "3:00 PM GMT", "Fulham", "Brentford"),
+      pl("epl-15-2", "2026-12-12", "3:00 PM GMT", "Ipswich Town", "Newcastle United"),
+      pl("epl-15-3", "2026-12-12", "3:00 PM GMT", "Liverpool", "Leeds United"),
+      pl("epl-15-4", "2026-12-12", "5:30 PM GMT", "Manchester City", "Chelsea"),
+      pl("epl-15-5", "2026-12-13", "2:00 PM GMT", "Arsenal", "AFC Bournemouth"),
+      pl("epl-15-6", "2026-12-13", "2:00 PM GMT", "Brighton & Hove Albion", "Everton"),
+      pl("epl-15-7", "2026-12-13", "2:00 PM GMT", "Sunderland", "Nottingham Forest"),
+      pl("epl-15-8", "2026-12-13", "4:30 PM GMT", "Coventry City", "Aston Villa"),
+      pl("epl-15-9", "2026-12-13", "7:00 PM GMT", "Crystal Palace", "Manchester United"),
+      pl("epl-15-10", "2026-12-14", "8:00 PM GMT", "Hull City", "Tottenham Hotspur"),
+    ];
+    const MIGRATION_EPL_MD15 = "epl-md15-v1";
+
+    const uel = (id, kickoff, home, away) =>
+      ({ id, competition: UEL, matchday: 6, date: "2026-12-10", kickoff, home, away, result: null, predictions: {}, details: {} });
+
+    const UEL_MD6 = [
+      uel("uel-6-1", "5:45 PM GMT", "AZ Alkmaar", "SK Sturm Graz"),
+      uel("uel-6-2", "5:45 PM GMT", "Marseille", "Celta Vigo"),
+      uel("uel-6-3", "5:45 PM GMT", "Jagiellonia Białystok", "Crystal Palace"),
+      uel("uel-6-4", "5:45 PM GMT", "Stade Rennais", "Dinamo Zagreb"),
+      uel("uel-6-5", "5:45 PM GMT", "Omonia Nicosia", "Celtic"),
+      uel("uel-6-6", "5:45 PM GMT", "Hapoel Be'er Sheva", "Juventus"),
+      uel("uel-6-7", "5:45 PM GMT", "Ararat-Armenia", "NEC Nijmegen"),
+      uel("uel-6-8", "5:45 PM GMT", "Anderlecht", "TSG Hoffenheim"),
+      uel("uel-6-9", "8:00 PM GMT", "Lyon", "Union Saint-Gilloise"),
+      uel("uel-6-10", "8:00 PM GMT", "Lech Poznań", "Ferencváros"),
+      uel("uel-6-11", "8:00 PM GMT", "NK Celje", "Olympiacos"),
+      uel("uel-6-12", "8:00 PM GMT", "AFC Bournemouth", "Viktoria Plzeň"),
+      uel("uel-6-13", "8:00 PM GMT", "RB Salzburg", "Sparta Prague"),
+      uel("uel-6-14", "8:00 PM GMT", "Real Sociedad", "Torreense"),
+      uel("uel-6-15", "8:00 PM GMT", "Benfica", "OFI Crete"),
+      uel("uel-6-16", "8:00 PM GMT", "Bayer Leverkusen", "Beşiktaş"),
+      uel("uel-6-17", "8:00 PM GMT", "AC Milan", "Sunderland"),
+      uel("uel-6-18", "8:00 PM GMT", "Levski Sofia", "Lillestrøm"),
+    ];
+    const MIGRATION_UEL_MD6 = "uel-md6-v1";
+
+    const plmd = (md, n, date, kickoff, home, away) =>
+      ({ id: `epl-${md}-${n}`, competition: EPL, matchday: md, date, kickoff, home, away, result: null, predictions: {}, details: {} });
+
+    const EPL_MD17_18 = [
+      plmd(17, 1, "2026-12-26", "12:30 PM GMT", "Aston Villa", "Leeds United"),
+      plmd(17, 2, "2026-12-26", "3:00 PM GMT", "Everton", "Sunderland"),
+      plmd(17, 3, "2026-12-26", "3:00 PM GMT", "Fulham", "Brighton & Hove Albion"),
+      plmd(17, 4, "2026-12-26", "3:00 PM GMT", "Ipswich Town", "Brentford"),
+      plmd(17, 5, "2026-12-26", "3:00 PM GMT", "Tottenham Hotspur", "AFC Bournemouth"),
+      plmd(17, 6, "2026-12-26", "5:30 PM GMT", "Hull City", "Liverpool"),
+      plmd(17, 7, "2026-12-26", "8:00 PM GMT", "Newcastle United", "Manchester City"),
+      plmd(17, 8, "2026-12-27", "2:00 PM GMT", "Coventry City", "Chelsea"),
+      plmd(17, 9, "2026-12-27", "4:30 PM GMT", "Manchester United", "Nottingham Forest"),
+      plmd(17, 10, "2026-12-27", "7:00 PM GMT", "Crystal Palace", "Arsenal"),
+      plmd(18, 1, "2026-12-29", "7:30 PM GMT", "Hull City", "Leeds United"),
+      plmd(18, 2, "2026-12-29", "7:30 PM GMT", "Tottenham Hotspur", "Brighton & Hove Albion"),
+      plmd(18, 3, "2026-12-29", "8:15 PM GMT", "Everton", "Manchester City"),
+      plmd(18, 4, "2026-12-30", "7:30 PM GMT", "Coventry City", "Brentford"),
+      plmd(18, 5, "2026-12-30", "7:30 PM GMT", "Crystal Palace", "AFC Bournemouth"),
+      plmd(18, 6, "2026-12-30", "7:30 PM GMT", "Fulham", "Arsenal"),
+      plmd(18, 7, "2026-12-30", "7:30 PM GMT", "Manchester United", "Sunderland"),
+      plmd(18, 8, "2026-12-30", "7:30 PM GMT", "Newcastle United", "Nottingham Forest"),
+      plmd(18, 9, "2026-12-30", "8:15 PM GMT", "Aston Villa", "Liverpool"),
+      plmd(18, 10, "2026-12-30", "8:15 PM GMT", "Ipswich Town", "Chelsea"),
+    ];
+    const MIGRATION_EPL_MD17_18 = "epl-md17-18-v1";
+
+    const SEED_BATCHES = [
+      [MIGRATION_MD6_WED, UCL_MD6_WEDNESDAY],
+      [MIGRATION_EPL_MD15, EPL_MD15],
+      [MIGRATION_UEL_MD6, UEL_MD6],
+      [MIGRATION_EPL_MD17_18, EPL_MD17_18],
+    ];
+
+    const DEFAULT_STATE = {
+      models: [
+        { id: "hydrogen", name: "Hydrogen", color: "#06b6d4" },
+        { id: "neon", name: "Neon", color: "#a855f7" },
+      ],
+      matches: [
+        fx("ucl-1", "2026-12-08", "5:45 PM GMT", "Villarreal CF", "Sabah FK", { hydrogen: "HOME", neon: "HOME" }),
+        fx("ucl-2", "2026-12-08", "5:45 PM GMT", "Viking FK", "Feyenoord", { hydrogen: "HOME", neon: "HOME" }),
+        fx("ucl-3", "2026-12-08", "8:00 PM GMT", "FC Bayern Munich", "SK Slavia Prague", { hydrogen: "HOME", neon: "HOME" }),
+        fx("ucl-4", "2026-12-08", "8:00 PM GMT", "FC Barcelona", "Manchester City", { hydrogen: "HOME", neon: "HOME" }),
+        fx("ucl-5", "2026-12-08", "8:00 PM GMT", "Aston Villa", "Paris Saint-Germain", { hydrogen: "AWAY", neon: "AWAY" }),
+        fx("ucl-6", "2026-12-08", "8:00 PM GMT", "Manchester United", "RB Leipzig", { hydrogen: "DRAW", neon: "HOME" }),
+        fx("ucl-7", "2026-12-08", "8:00 PM GMT", "AS Roma", "Sporting CP", { hydrogen: "DRAW", neon: "HOME" }),
+        fx("ucl-8", "2026-12-08", "8:00 PM GMT", "SSC Napoli", "Club Brugge", { hydrogen: "AWAY", neon: "DRAW" }),
+        fx("ucl-9", "2026-12-08", "8:00 PM GMT", "AEK Athens", "Galatasaray", { hydrogen: "AWAY", neon: "AWAY" }),
+        ...UCL_MD6_WEDNESDAY,
+        ...EPL_MD15,
+        ...UEL_MD6,
+        ...EPL_MD17_18,
+      ],
+      migrations: SEED_BATCHES.map(([key]) => key),
+    };
+
+    function normalizeState(s) {
+      let changed = false;
+      if (!Array.isArray(s.migrations)) { s.migrations = []; changed = true; }
+      for (const m of s.matches) {
+        if (!m.predictions) { m.predictions = {}; changed = true; }
+        if (!m.details) { m.details = {}; changed = true; }
+        const isUcl = /champions league|\bucl\b/i.test(m.competition || "");
+        if (isUcl && m.competition !== UCL) {
+          const md = /MD\s*(\d+)/i.exec(m.competition);
+          if (md && m.matchday == null) m.matchday = Number(md[1]);
+          m.competition = UCL;
+          changed = true;
+        }
+        if (/^ucl-[1-9]$/.test(m.id) && !m.date) { m.date = "2026-12-08"; changed = true; }
+        if (/^ucl-[1-9]$/.test(m.id) && m.matchday == null) { m.matchday = 6; changed = true; }
+      }
+      for (const [key, fixtures] of SEED_BATCHES) {
+        if (s.migrations.includes(key)) continue;
+        const ids = new Set(s.matches.map((m) => m.id));
+        for (const f of fixtures) {
+          if (!ids.has(f.id)) s.matches.push(structuredClone(f));
+        }
+        s.migrations.push(key);
+        changed = true;
+      }
+      return changed;
+    }
+
+    let state = structuredClone(DEFAULT_STATE);
+    let activeFilter = "all";
+    let activeComp = "ucl";
+    let activeMatchday = 6;
+    let searchQuery = "";
+    let saveTimer = null;
+    let editMode = false;
+    let rowLogoTargetId = null;
+    let pendingLogo = undefined;
+    let parsedBulkRows = [];
+
+    function setSyncStatus(mode, text) {
+      const dot = document.getElementById("syncDot");
+      const label = document.getElementById("syncText");
+      const colors = {
+        synced: "bg-emerald-400",
+        saving: "bg-amber-400 animate-pulse",
+        local: "bg-slate-400",
+        error: "bg-rose-500",
+      };
+      dot.className = `w-2 h-2 rounded-full ${colors[mode] || colors.local}`;
+      label.textContent = text;
+    }
+
+    async function loadFromCloud() {
+      setSyncStatus("saving", "Syncing...");
+      try {
+        const res = await fetch(API_URL, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+
+        if (json.exists && json.data) {
+          state = json.data;
+          if (normalizeState(state)) {
+            await persistToCloudNow();
+          } else {
+            localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(state));
+            setSyncStatus("synced", "Synced to Netlify Blobs");
+          }
+        } else {
+          const cached = localStorage.getItem(LOCAL_CACHE_KEY);
+          state = cached ? JSON.parse(cached) : structuredClone(DEFAULT_STATE);
+          normalizeState(state);
+          await persistToCloudNow();
+        }
+      } catch (err) {
+        const cached = localStorage.getItem(LOCAL_CACHE_KEY);
+        if (cached) state = JSON.parse(cached);
+        normalizeState(state);
+        setSyncStatus("local", "Local Mode (No Netlify API)");
+      }
+      render();
+    }
+
+    async function persistToCloudNow() {
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(state));
+      setSyncStatus("saving", "Saving...");
+      try {
+        const res = await fetch(API_URL, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(state),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setSyncStatus("synced", "Synced to Netlify Blobs");
+      } catch (err) {
+        setSyncStatus("local", "Saved Locally (Offline)");
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(state));
+      clearTimeout(saveTimer);
+      setSyncStatus("saving", "Saving...");
+      saveTimer = setTimeout(persistToCloudNow, 300);
+    }
+
+    function isSplitPick(match) {
+      const picks = state.models
+        .map((m) => match.predictions[m.id])
+        .filter(Boolean);
+      return new Set(picks).size > 1;
+    }
+
+    function pickLabel(match, pick) {
+      if (pick === "HOME") return `${match.home} Win`;
+      if (pick === "AWAY") return `${match.away} Win`;
+      if (pick === "DRAW") return "Draw";
+      return "No Pick";
+    }
+
+    // ---- AI Council / Consensus & High-Confidence Calculation ----
+    function getMatchConsensus(match) {
+      const counts = { HOME: 0, DRAW: 0, AWAY: 0 };
+      let totalPicks = 0;
+      let sumH = 0, sumD = 0, sumA = 0, probCount = 0;
+      let sumConf = 0, confCount = 0;
+
+      for (const mod of state.models) {
+        const p = match.predictions[mod.id];
+        if (p && counts[p] !== undefined) {
+          counts[p]++;
+          totalPicks++;
+        }
+        const d = match.details?.[mod.id];
+        if (d) {
+          if (Number.isFinite(d.home) && Number.isFinite(d.draw) && Number.isFinite(d.away)) {
+            sumH += d.home; sumD += d.draw; sumA += d.away; probCount++;
+          }
+          if (Number.isFinite(d.conf)) {
+            sumConf += d.conf; confCount++;
+          }
+        }
+      }
+
+      if (!totalPicks) {
+        return { pick: null, agreeCount: 0, totalPicks: 0, agreePct: 0, avgConf: null, avgProbs: null, topProb: null, isHighConf: false, tied: false };
+      }
+
+      const avgProbs = probCount ? {
+        HOME: Math.round(sumH / probCount),
+        DRAW: Math.round(sumD / probCount),
+        AWAY: Math.round(sumA / probCount),
+      } : null;
+
+      const sorted = Object.entries(counts).sort((a, b) => {
+        if (b[1] !== a[1]) return b[1] - a[1];
+        if (avgProbs) return (avgProbs[b[0]] || 0) - (avgProbs[a[0]] || 0);
+        return 0;
+      });
+
+      const topPick = sorted[0][0];
+      const topCount = sorted[0][1];
+      const tied = sorted[1][1] === topCount && (!avgProbs || avgProbs[sorted[0][0]] === avgProbs[sorted[1][0]]);
+      const pick = tied ? null : topPick;
+      const agreePct = Math.round((topCount / totalPicks) * 100);
+      const avgConf = confCount ? Number((sumConf / confCount).toFixed(1)) : null;
+      const topProb = (avgProbs && pick) ? avgProbs[pick] : null;
+
+      // High-Confidence rule: >= 80% agreement AND (avgConf >= 7.5 OR topProb >= 65).
+      // If neither conf nor probs have been logged yet, fall back to 100% unanimous (with >= 3 models).
+      let isHighConf = false;
+      if (pick && totalPicks >= 2) {
+        if (avgConf !== null || topProb !== null) {
+          isHighConf = agreePct >= 80 && ((avgConf !== null && avgConf >= 7.5) || (topProb !== null && topProb >= 65));
+        } else {
+          isHighConf = agreePct === 100 && totalPicks >= 3;
+        }
+      }
+
+      return { pick, agreeCount: topCount, totalPicks, agreePct, avgConf, avgProbs, topProb, isHighConf, tied };
+    }
+
+    function computeBrier(probs, result) {
+      if (!probs || !result) return null;
+      if (!Number.isFinite(probs.home) || !Number.isFinite(probs.draw) || !Number.isFinite(probs.away)) return null;
+      const pH = probs.home / 100, pD = probs.draw / 100, pA = probs.away / 100;
+      const yH = result === "HOME" ? 1 : 0;
+      const yD = result === "DRAW" ? 1 : 0;
+      const yA = result === "AWAY" ? 1 : 0;
+      return (pH - yH) ** 2 + (pD - yD) ** 2 + (pA - yA) ** 2;
+    }
+
+    function computeCouncilStats() {
+      let correct = 0, wrong = 0, hcCorrect = 0, hcWrong = 0;
+      let brierSum = 0, brierCount = 0;
+      let streakType = null, streakCount = 0;
+
+      for (const match of state.matches) {
+        if (!match.result) continue;
+        const c = getMatchConsensus(match);
+        if (!c.pick) continue;
+        const hit = c.pick === match.result;
+        if (hit) correct++; else wrong++;
+        if (c.isHighConf) {
+          if (hit) hcCorrect++; else hcWrong++;
+        }
+        if (c.avgProbs) {
+          const b = computeBrier({ home: c.avgProbs.HOME, draw: c.avgProbs.DRAW, away: c.avgProbs.AWAY }, match.result);
+          if (b !== null) { brierSum += b; brierCount++; }
+        }
+        const curType = hit ? "W" : "L";
+        if (streakType === curType) streakCount++;
+        else { streakType = curType; streakCount = 1; }
+      }
+
+      const graded = correct + wrong;
+      const pct = graded ? Math.round((correct / graded) * 100) : 0;
+      const hcGraded = hcCorrect + hcWrong;
+      const hcPct = hcGraded ? Math.round((hcCorrect / hcGraded) * 100) : 0;
+      const brier = brierCount ? (brierSum / brierCount).toFixed(3) : null;
+      return {
+        correct, wrong, graded, pct,
+        hcCorrect, hcWrong, hcGraded, hcPct,
+        brier,
+        streak: streakType ? `${streakCount}${streakType}` : "—",
+      };
+    }
+
+    function computeStats() {
+      return state.models.map((model) => {
+        let correct = 0;
+        let wrong = 0;
+        let brierSum = 0;
+        let brierCount = 0;
+        let streakType = null;
+        let streakCount = 0;
+
+        for (const match of state.matches) {
+          const pred = match.predictions[model.id];
+          if (!match.result || !pred) continue;
+          const hit = pred === match.result;
+          if (hit) correct++;
+          else wrong++;
+
+          const d = match.details?.[model.id];
+          const b = computeBrier(d, match.result);
+          if (b !== null) { brierSum += b; brierCount++; }
+
+          const curType = hit ? "W" : "L";
+          if (streakType === curType) streakCount++;
+          else {
+            streakType = curType;
+            streakCount = 1;
+          }
+        }
+
+        const graded = correct + wrong;
+        const pct = graded ? Math.round((correct / graded) * 100) : 0;
+        const brier = brierCount ? (brierSum / brierCount).toFixed(3) : null;
+        return { model, correct, wrong, graded, pct, brier, streak: streakType ? `${streakCount}${streakType}` : "—" };
+      }).sort((a, b) => b.pct - a.pct || b.correct - a.correct);
+    }
+
+    function render() {
+      const stats = computeStats();
+      const council = computeCouncilStats();
+      const totalMatches = state.matches.length;
+      const gradedMatches = state.matches.filter((m) => m.result).length;
+      const splitCount = state.matches.filter(isSplitPick).length;
+
+      // KPIs
+      const leader = stats.find((s) => s.graded > 0);
+      document.getElementById("kpiLeader").textContent = leader ? leader.model.name : "—";
+      document.getElementById("kpiLeaderSub").textContent = leader
+        ? `${leader.pct}% (${leader.correct}/${leader.graded} correct)`
+        : "Grade a match to rank";
+      document.getElementById("kpiGraded").textContent = `${gradedMatches} / ${totalMatches}`;
+      document.getElementById("kpiPendingSub").textContent = `${totalMatches - gradedMatches} pending`;
+      document.getElementById("kpiSplits").textContent = splitCount;
+      document.getElementById("kpiCouncil").textContent = council.graded ? `${council.pct}%` : "—";
+      document.getElementById("kpiCouncilSub").textContent = council.graded
+        ? `${council.correct}/${council.graded} majority · ${council.hcGraded ? `Top: ${council.hcPct}% (${council.hcCorrect}/${council.hcGraded})` : "no top picks"}`
+        : "Majority consensus";
+
+      // Leaderboard
+      const lb = document.getElementById("leaderboardBody");
+      const modelRowsHtml = stats.map(({ model, correct, wrong, graded, pct, brier, streak }) => `
+        <tr class="hover:bg-slate-800/30">
+          <td class="px-5 py-3 font-medium text-white">
+            <div class="flex items-center gap-3">
+              <button onclick="pickRowLogo('${model.id}')" title="${model.logo ? "Change logo" : "Add logo (PNG/JPG)"}"
+                class="w-9 h-9 shrink-0 rounded-lg overflow-hidden flex items-center justify-center bg-slate-900 border ${model.logo ? "border-slate-700" : "border-dashed border-slate-600"} hover:border-indigo-400">
+                ${model.logo
+                  ? `<img src="${escapeHtml(model.logo)}" alt="${escapeHtml(model.name)} logo" class="w-full h-full object-contain" />`
+                  : `<span class="text-slate-500 text-base leading-none">+</span>`}
+              </button>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${model.color}"></span>
+                  <span>${escapeHtml(model.name)}</span>
+                </div>
+                ${model.provider || model.version ? `<div class="text-[11px] text-slate-400 font-normal">${escapeHtml([model.provider, model.version].filter(Boolean).join(" · "))}</div>` : ""}
+                ${editMode && model.notes ? `<div class="text-[11px] text-slate-500 font-normal max-w-xs truncate" title="${escapeHtml(model.notes)}">${escapeHtml(model.notes)}</div>` : ""}
+              </div>
+            </div>
+          </td>
+          <td class="px-4 py-3 text-center text-emerald-400 font-semibold">${correct}</td>
+          <td class="px-4 py-3 text-center text-rose-400 font-semibold">${wrong}</td>
+          <td class="px-4 py-3 text-center text-slate-300">${graded}</td>
+          <td class="px-4 py-3">
+            <div class="flex items-center gap-2">
+              <div class="w-24 h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full rounded-full" style="width:${pct}%; background:${model.color}"></div>
+              </div>
+              <span class="text-xs font-semibold text-slate-200">${pct}%</span>
+            </div>
+          </td>
+          <td class="px-4 py-3 text-center text-xs font-mono ${brier ? "text-slate-200" : "text-slate-600"}">${brier ?? "—"}</td>
+          <td class="px-4 py-3 text-center">
+            <span class="text-xs font-semibold px-2 py-0.5 rounded bg-slate-800 ${streak.endsWith("W") ? "text-emerald-400" : streak.endsWith("L") ? "text-rose-400" : "text-slate-400"}">
+              ${streak}
+            </span>
+          </td>
+          <td class="px-5 py-3 text-right whitespace-nowrap">
+            ${editMode
+              ? `<button onclick="openEditModel('${model.id}')" class="text-xs font-semibold px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white mr-2">Edit</button>
+                 <button onclick="deleteModel('${model.id}')" class="text-xs text-slate-500 hover:text-rose-400">Remove</button>`
+              : `<button onclick="openEditModel('${model.id}')" class="text-xs text-slate-400 hover:text-white">Edit</button>`}
+          </td>
+        </tr>
+      `).join("");
+
+      const councilRowHtml = council.graded ? `
+        <tr class="bg-indigo-950/25 border-t-2 border-indigo-500/30">
+          <td class="px-5 py-3 font-medium text-white">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 font-bold text-xs">
+                AI
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span>AI Council (Consensus)</span>
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">Ensemble</span>
+                </div>
+                <div class="text-[11px] text-slate-400 font-normal">Majority vote across ${state.models.length} models</div>
+              </div>
+            </div>
+          </td>
+          <td class="px-4 py-3 text-center text-emerald-400 font-semibold">${council.correct}</td>
+          <td class="px-4 py-3 text-center text-rose-400 font-semibold">${council.wrong}</td>
+          <td class="px-4 py-3 text-center text-slate-300">${council.graded}</td>
+          <td class="px-4 py-3">
+            <div class="flex items-center gap-2">
+              <div class="w-24 h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div class="h-full rounded-full bg-indigo-500" style="width:${council.pct}%"></div>
+              </div>
+              <span class="text-xs font-semibold text-indigo-300">${council.pct}%</span>
+            </div>
+          </td>
+          <td class="px-4 py-3 text-center text-xs font-mono ${council.brier ? "text-indigo-300" : "text-slate-600"}">${council.brier ?? "—"}</td>
+          <td class="px-4 py-3 text-center">
+            <span class="text-xs font-semibold px-2 py-0.5 rounded bg-slate-800 ${council.streak.endsWith("W") ? "text-emerald-400" : council.streak.endsWith("L") ? "text-rose-400" : "text-slate-400"}">
+              ${council.streak}
+            </span>
+          </td>
+          <td class="px-5 py-3 text-right text-[11px] text-slate-500">Auto</td>
+        </tr>
+      ` : "";
+
+      lb.innerHTML = modelRowsHtml + councilRowHtml;
+
+      renderPerfectDays();
+      renderCouncilView(council);
+      renderTabs();
+
+      // Matches (scoped to the active competition / matchday tab)
+      const filtered = state.matches.filter((m) => {
+        if (!inActiveTab(m)) return false;
+        if (activeFilter === "pending" && m.result) return false;
+        if (activeFilter === "graded" && !m.result) return false;
+        if (activeFilter === "splits" && !isSplitPick(m)) return false;
+        if (activeFilter === "highconf" && !getMatchConsensus(m).isHighConf) return false;
+        if (searchQuery) {
+          const hay = `${m.home} ${m.away} ${m.competition}`.toLowerCase();
+          if (!hay.includes(searchQuery.toLowerCase())) return false;
+        }
+        return true;
+      }).sort((a, b) => (a.date || "").localeCompare(b.date || "") || kickoffMinutes(a) - kickoffMinutes(b));
+
+      const grid = document.getElementById("matchesGrid");
+      if (!filtered.length) {
+        const tabHasNone = !state.matches.some(inActiveTab);
+        const comp = COMPETITIONS.find((c) => c.id === activeComp);
+        grid.innerHTML = tabHasNone
+          ? `<div class="col-span-full glass rounded-xl p-8 text-center space-y-3">
+               <div class="text-sm text-slate-300">No fixtures added for ${comp ? `${escapeHtml(comp.name)} &bull; Matchday ${activeMatchday}` : "this tab"} yet.</div>
+               <button onclick="openAddMatch()" class="px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white">+ Add Fixture</button>
+             </div>`
+          : `<div class="col-span-full glass rounded-xl p-8 text-center text-sm text-slate-400">No fixtures match your current filter.</div>`;
+        return;
+      }
+
+      const groups = [];
+      for (const m of filtered) {
+        const key = m.date || "";
+        let g = groups.find((x) => x.key === key);
+        if (!g) groups.push((g = { key, items: [] }));
+        g.items.push(m);
+      }
+
+      grid.innerHTML = groups.map((g) => `
+        <div class="col-span-full flex items-center gap-3 pt-2">
+          <h3 class="text-sm font-semibold text-white">${escapeHtml(formatDate(g.key))}</h3>
+          <span class="text-xs text-slate-500">${g.items.length} fixture${g.items.length === 1 ? "" : "s"}</span>
+          <div class="flex-1 h-px bg-slate-800"></div>
+        </div>
+        ${renderMatchCards(g.items)}
+      `).join("");
+    }
+
+    function renderCouncilView(council) {
+      document.getElementById("councilSummaryCards").innerHTML = `
+        <div class="rounded-lg bg-slate-900/70 border border-slate-800 p-4">
+          <div class="text-xs uppercase tracking-wider text-slate-400">Full-Slate Majority Vote</div>
+          <div class="text-2xl font-bold text-white mt-1">${council.graded ? `${council.pct}%` : "—"}</div>
+          <div class="text-xs text-slate-400 mt-0.5">${council.correct} correct / ${council.graded} graded</div>
+        </div>
+        <div class="rounded-lg bg-slate-900/70 border border-indigo-500/30 p-4">
+          <div class="text-xs uppercase tracking-wider text-indigo-300">High-Confidence Tier</div>
+          <div class="text-2xl font-bold text-indigo-300 mt-1">${council.hcGraded ? `${council.hcPct}%` : "—"}</div>
+          <div class="text-xs text-slate-400 mt-0.5">${council.hcCorrect} correct / ${council.hcGraded} graded</div>
+        </div>
+        <div class="rounded-lg bg-slate-900/70 border border-slate-800 p-4">
+          <div class="text-xs uppercase tracking-wider text-slate-400">Council Brier Score</div>
+          <div class="text-2xl font-bold text-emerald-400 mt-1">${council.brier ?? "—"}</div>
+          <div class="text-xs text-slate-400 mt-0.5">${council.brier ? "Lower is better (0.000 = perfect)" : "Import H/D/A % to calculate"}</div>
+        </div>
+      `;
+
+      const tabMatches = state.matches
+        .filter(inActiveTab)
+        .map((m) => ({ m, c: getMatchConsensus(m) }))
+        .sort((a, b) => (b.c.isHighConf - a.c.isHighConf) || ((b.c.avgConf || 0) - (a.c.avgConf || 0)) || (b.c.agreePct - a.c.agreePct));
+
+      const body = document.getElementById("councilTableBody");
+      if (!tabMatches.length) {
+        body.innerHTML = `<div class="p-8 text-center text-sm text-slate-400">No fixtures in the active competition/matchday tab.</div>`;
+        return;
+      }
+
+      body.innerHTML = `
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-900/60 text-xs uppercase text-slate-400">
+            <tr>
+              <th class="px-5 py-3">Fixture (Active Tab)</th>
+              <th class="px-4 py-3 text-center">Consensus Pick</th>
+              <th class="px-4 py-3 text-center">Agreement</th>
+              <th class="px-4 py-3 text-center">Avg Probs (H/D/A)</th>
+              <th class="px-4 py-3 text-center">Avg Conf</th>
+              <th class="px-4 py-3 text-center">Tier</th>
+              <th class="px-5 py-3 text-right">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/80">
+            ${tabMatches.map(({ m, c }) => {
+              let statusBadge = `<span class="text-xs text-slate-500">Pending</span>`;
+              if (m.result && c.pick) {
+                statusBadge = c.pick === m.result
+                  ? `<span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">Correct</span>`
+                  : `<span class="text-xs font-semibold px-2 py-0.5 rounded bg-rose-500/15 text-rose-400">Wrong</span>`;
+              } else if (c.tied) {
+                statusBadge = `<span class="text-xs text-amber-400">Tied</span>`;
+              }
+              return `
+                <tr class="hover:bg-slate-800/30">
+                  <td class="px-5 py-2.5 text-white font-medium">${escapeHtml(m.home)} <span class="text-slate-500 font-normal">vs</span> ${escapeHtml(m.away)}</td>
+                  <td class="px-4 py-2.5 text-center text-xs font-semibold text-slate-200">${c.pick ? escapeHtml(pickLabel(m, c.pick)) : "—"}</td>
+                  <td class="px-4 py-2.5 text-center text-xs text-slate-300">${c.totalPicks ? `${c.agreeCount}/${c.totalPicks} (${c.agreePct}%)` : "—"}</td>
+                  <td class="px-4 py-2.5 text-center text-xs font-mono text-slate-300">${c.avgProbs ? `${c.avgProbs.HOME}/${c.avgProbs.DRAW}/${c.avgProbs.AWAY}` : "—"}</td>
+                  <td class="px-4 py-2.5 text-center text-xs font-semibold ${c.avgConf >= 7.5 ? "text-emerald-400" : "text-slate-300"}">${c.avgConf ?? "—"}</td>
+                  <td class="px-4 py-2.5 text-center">${c.isHighConf ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">High Conf</span>` : `<span class="text-[11px] text-slate-500">Standard</span>`}</td>
+                  <td class="px-5 py-2.5 text-right">${statusBadge}</td>
+                </tr>
+              `;
+            }).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    // ---- Perfect Days tracker ----
+    let lbView = "standings";
+    let perfectComp = "all";
+
+    function isoAddDays(iso, n) {
+      const d = new Date(`${iso}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function isoWeekday(iso) {
+      return new Date(`${iso}T12:00:00Z`).getUTCDay();
+    }
+
+    function trackerDay(m, comp) {
+      if (comp && comp.mondayCountsAsSunday && isoWeekday(m.date) === 1) return isoAddDays(m.date, -1);
+      return m.date;
+    }
+
+    function weekStart(iso) {
+      const wd = isoWeekday(iso);
+      return isoAddDays(iso, -((wd + 6) % 7));
+    }
+
+    function shortDate(iso) {
+      const d = new Date(`${iso}T12:00:00Z`);
+      return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    }
+
+    function computePerfectDays() {
+      const days = new Map();
+      for (const m of state.matches) {
+        if (!m.date) continue;
+        const comp = COMPETITIONS.find((c) => c.match.test(m.competition || ""));
+        const compId = comp ? comp.id : OTHER_TAB;
+        if (perfectComp !== "all" && compId !== perfectComp) continue;
+        const day = trackerDay(m, comp);
+        const key = `${day}|${compId}`;
+        if (!days.has(key)) days.set(key, { day, compId, comp, matches: [] });
+        days.get(key).matches.push(m);
+      }
+
+      const rows = [...days.values()].map((d) => {
+        const graded = d.matches.filter((m) => m.result).length;
+        const total = d.matches.length;
+        const complete = graded === total;
+        const cells = {};
+        for (const model of state.models) {
+          let correct = 0, wrong = 0, missing = 0;
+          for (const m of d.matches) {
+            const pred = m.predictions[model.id];
+            if (!m.result) continue;
+            if (!pred) missing++;
+            else if (pred === m.result) correct++;
+            else wrong++;
+          }
+          const status = wrong || missing ? "miss" : complete ? (correct ? "perfect" : "none") : graded ? "alive" : "pending";
+          cells[model.id] = { correct, graded, status };
+        }
+        const rolled = d.comp?.mondayCountsAsSunday && d.matches.some((m) => m.date !== d.day);
+        return { ...d, graded, total, complete, cells, rolled };
+      }).sort((a, b) => a.day.localeCompare(b.day) || a.compId.localeCompare(b.compId));
+
+      const weeks = [];
+      for (const r of rows) {
+        const ws = weekStart(r.day);
+        let w = weeks.find((x) => x.start === ws);
+        if (!w) weeks.push((w = { start: ws, rows: [] }));
+        w.rows.push(r);
+      }
+      return weeks;
+    }
+
+    function renderPerfectDays() {
+      const compOpts = [{ id: "all", short: "All" }, ...COMPETITIONS.map((c) => ({ id: c.id, short: c.short }))];
+      document.getElementById("perfectCompFilter").innerHTML = compOpts.map((c) => `
+        <button onclick="selectPerfectComp('${c.id}')" class="px-2.5 py-1 text-xs font-medium rounded-lg ${
+          c.id === perfectComp ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+        }">${escapeHtml(c.short)}</button>`).join("");
+
+      const body = document.getElementById("perfectDaysBody");
+      const weeks = computePerfectDays();
+      if (!weeks.length || !state.models.length) {
+        body.innerHTML = `<div class="p-8 text-center text-sm text-slate-400">No fixtures to track yet.</div>`;
+        return;
+      }
+
+      const totals = Object.fromEntries(state.models.map((m) => [m.id, 0]));
+      weeks.forEach((w) => w.rows.forEach((r) => {
+        for (const id in r.cells) if (r.cells[id].status === "perfect") totals[id]++;
+      }));
+
+      const cell = (c) => {
+        if (c.status === "perfect") return `<span class="inline-flex items-center gap-1 text-xs font-bold px-2 py-0.5 rounded bg-amber-400/15 text-amber-300" title="Perfect day">&#9733; ${c.correct}/${c.graded}</span>`;
+        if (c.status === "miss") return `<span class="text-xs text-rose-400/80">${c.correct}/${c.graded}</span>`;
+        if (c.status === "alive") return `<span class="text-xs text-emerald-400" title="All correct so far, results still pending">${c.correct}/${c.graded} &hellip;</span>`;
+        return `<span class="text-xs text-slate-600">—</span>`;
+      };
+
+      const modelHead = state.models.map((m) => `
+        <th class="px-3 py-3 text-center whitespace-nowrap">
+          <div class="flex items-center justify-center gap-1.5">
+            ${m.logo ? `<img src="${escapeHtml(m.logo)}" alt="" class="w-4 h-4 rounded-sm object-contain" />` : `<span class="w-2 h-2 rounded-full" style="background:${m.color}"></span>`}
+            <span>${escapeHtml(m.name)}</span>
+          </div>
+        </th>`).join("");
+
+      const compLabel = (r) => r.comp ? r.comp.short : "Other";
+      const colSpan = state.models.length + 2;
+
+      body.innerHTML = `
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-900/60 text-xs uppercase text-slate-400">
+            <tr>
+              <th class="px-5 py-3">Day</th>
+              <th class="px-3 py-3 text-center">Graded</th>
+              ${modelHead}
+            </tr>
+          </thead>
+          <tbody>
+            ${weeks.map((w) => `
+              <tr class="bg-slate-900/40">
+                <td colspan="${colSpan}" class="px-5 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Week of ${escapeHtml(shortDate(w.start))}
+                </td>
+              </tr>
+              ${w.rows.map((r) => `
+                <tr class="border-t border-slate-800/60 hover:bg-slate-800/30">
+                  <td class="px-5 py-2.5 whitespace-nowrap">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(compLabel(r))}</span>
+                      <span class="text-sm text-white">${escapeHtml(shortDate(r.day))}</span>
+                      ${r.rolled ? `<span class="text-[10px] text-slate-500" title="Includes Monday fixtures">+ Mon</span>` : ""}
+                    </div>
+                  </td>
+                  <td class="px-3 py-2.5 text-center text-xs ${r.complete ? "text-slate-300" : "text-slate-500"}">${r.graded}/${r.total}</td>
+                  ${state.models.map((m) => `<td class="px-3 py-2.5 text-center">${cell(r.cells[m.id])}</td>`).join("")}
+                </tr>`).join("")}
+            `).join("")}
+          </tbody>
+          <tfoot class="border-t border-slate-700 bg-slate-900/60">
+            <tr>
+              <td class="px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-300" colspan="2">Perfect days</td>
+              ${state.models.map((m) => `<td class="px-3 py-3 text-center text-sm font-bold ${totals[m.id] ? "text-amber-300" : "text-slate-500"}">${totals[m.id]}</td>`).join("")}
+            </tr>
+          </tfoot>
+        </table>`;
+    }
+
+    function selectPerfectComp(id) {
+      perfectComp = id;
+      renderPerfectDays();
+    }
+
+    document.querySelectorAll(".lb-view-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        lbView = btn.dataset.lbView;
+        document.querySelectorAll(".lb-view-tab").forEach((b) => {
+          const active = b.dataset.lbView === lbView;
+          b.className = `lb-view-tab px-3 py-2 text-sm font-semibold -mb-px border-b-2 ${active ? "border-indigo-500 text-white" : "border-transparent text-slate-400 hover:text-slate-200"}`;
+        });
+        document.getElementById("lbStandingsView").classList.toggle("hidden", lbView !== "standings");
+        document.getElementById("lbPerfectView").classList.toggle("hidden", lbView !== "perfect");
+        document.getElementById("lbCouncilView").classList.toggle("hidden", lbView !== "council");
+      });
+    });
+
+    function inActiveTab(m) {
+      const comp = COMPETITIONS.find((c) => c.match.test(m.competition || ""));
+      if (activeComp === OTHER_TAB) return !comp;
+      if (!comp || comp.id !== activeComp) return false;
+      return Number(m.matchday) === activeMatchday;
+    }
+
+    function kickoffMinutes(m) {
+      const t = /(\d{1,2}):(\d{2})\s*(AM|PM)?/i.exec(m.kickoff || "");
+      if (!t) return 9999;
+      let h = Number(t[1]);
+      const ampm = (t[3] || "").toUpperCase();
+      if (ampm === "PM" && h < 12) h += 12;
+      if (ampm === "AM" && h === 12) h = 0;
+      return h * 60 + Number(t[2]);
+    }
+
+    function formatDate(iso) {
+      if (!iso) return "Date TBC";
+      const d = new Date(`${iso}T12:00:00Z`);
+      if (isNaN(d)) return iso;
+      return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    }
+
+    function renderTabs() {
+      const hasOther = state.matches.some((m) => !COMPETITIONS.some((c) => c.match.test(m.competition || "")));
+      if (activeComp === OTHER_TAB && !hasOther) activeComp = COMPETITIONS[0].id;
+      const tabs = [...COMPETITIONS.map((c) => ({ id: c.id, name: c.name })), ...(hasOther ? [{ id: OTHER_TAB, name: "Other Fixtures" }] : [])];
+
+      document.getElementById("competitionTabs").innerHTML = tabs.map((t) => {
+        const active = t.id === activeComp;
+        return `<button onclick="selectCompetition('${t.id}')" class="px-4 py-2.5 text-sm font-semibold -mb-px border-b-2 ${
+          active ? "border-indigo-500 text-white" : "border-transparent text-slate-400 hover:text-slate-200"
+        }">${escapeHtml(t.name)}</button>`;
+      }).join("");
+
+      const comp = COMPETITIONS.find((c) => c.id === activeComp);
+      const mdWrap = document.getElementById("matchdayTabs");
+      if (!comp) { mdWrap.innerHTML = ""; return; }
+      mdWrap.innerHTML = comp.matchdays.map((md) => {
+        const active = md === activeMatchday;
+        const count = state.matches.filter((m) => comp.match.test(m.competition || "") && Number(m.matchday) === md).length;
+        return `<button onclick="selectMatchday(${md})" class="px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-2 ${
+          active ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+        }">Matchday ${md}<span class="text-[10px] px-1.5 py-0.5 rounded ${active ? "bg-indigo-500/60" : "bg-slate-900/70 text-slate-400"}">${count}</span></button>`;
+      }).join("");
+    }
+
+    function selectCompetition(id) {
+      activeComp = id;
+      const comp = COMPETITIONS.find((c) => c.id === id);
+      if (comp && !comp.matchdays.includes(activeMatchday)) activeMatchday = comp.matchdays[0];
+      render();
+    }
+
+    function selectMatchday(md) {
+      activeMatchday = md;
+      render();
+    }
+
+    function renderMatchCards(list) {
+      return list.map((m) => {
+        const split = isSplitPick(m);
+        const c = getMatchConsensus(m);
+        const modelRows = state.models.map((mod) => {
+          const pick = m.predictions[mod.id] || null;
+          const det = m.details?.[mod.id];
+          let badge = `<span class="text-xs text-slate-500">Pending</span>`;
+          if (m.result && pick) {
+            badge = pick === m.result
+              ? `<span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400">Correct</span>`
+              : `<span class="text-xs font-semibold px-2 py-0.5 rounded bg-rose-500/15 text-rose-400">Wrong</span>`;
+          }
+          const confPill = det && Number.isFinite(det.conf)
+            ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-400" title="Confidence: ${det.conf}/10">${det.conf}/10</span>`
+            : "";
+          return `
+            <div class="flex items-center justify-between gap-2 py-1.5 px-2.5 rounded-lg bg-slate-900/60">
+              <div class="flex items-center gap-2 min-w-0">
+                ${mod.logo
+                  ? `<img src="${escapeHtml(mod.logo)}" alt="" class="w-4 h-4 rounded-sm object-contain shrink-0" />`
+                  : `<span class="w-2 h-2 rounded-full shrink-0" style="background:${mod.color}"></span>`}
+                <span class="text-xs font-medium text-slate-200 truncate">${escapeHtml(mod.name)}</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${confPill}
+                <span class="text-xs text-slate-300">${escapeHtml(pickLabel(m, pick))}</span>
+                ${badge}
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        return `
+          <article class="glass rounded-xl p-4 flex flex-col justify-between gap-3">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(m.matchday ? `${COMPETITIONS.find((c) => c.match.test(m.competition || ""))?.short || m.competition} · MD${m.matchday}` : (m.competition || "Match"))}</span>
+                  ${m.kickoff ? `<span class="text-[11px] text-slate-400">${escapeHtml(m.kickoff)}</span>` : ""}
+                  ${split ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400">Split Pick</span>` : ""}
+                  ${c.isHighConf ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">High Conf${c.avgConf ? ` · ${c.avgConf}` : ""}</span>` : ""}
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="openEditMatch('${m.id}')" class="text-xs text-slate-400 hover:text-white">Edit</button>
+                  <button onclick="deleteMatch('${m.id}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>
+                </div>
+              </div>
+
+              <div class="flex items-baseline justify-between gap-2">
+                <div class="text-base font-bold text-white">
+                  ${escapeHtml(m.home)} <span class="text-slate-500 font-normal text-sm">vs</span> ${escapeHtml(m.away)}
+                </div>
+                <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(m.id)}</span>
+              </div>
+
+              <div class="space-y-1.5">${modelRows}</div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-800/80 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] uppercase tracking-wider text-slate-400">Actual Result</span>
+                ${m.result ? `<button onclick="setResult('${m.id}', null)" class="text-[11px] text-slate-400 hover:text-white">Clear</button>` : ""}
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                ${["HOME", "DRAW", "AWAY"].map((opt) => {
+                  const active = m.result === opt;
+                  const label = opt === "HOME" ? m.home : opt === "AWAY" ? m.away : "Draw";
+                  return `
+                    <button
+                      onclick="setResult('${m.id}', '${opt}')"
+                      class="pill-btn px-2 py-1.5 text-xs font-medium rounded-lg truncate border ${
+                        active
+                          ? "bg-emerald-600 border-emerald-500 text-white"
+                          : "bg-slate-900/80 border-slate-700/80 text-slate-300 hover:border-slate-500"
+                      }"
+                      title="${escapeHtml(label)}"
+                    >
+                      ${escapeHtml(label)}
+                    </button>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    // ---- Copy Matchday Prompt ----
+    document.getElementById("copyPromptBtn").addEventListener("click", async () => {
+      const fixtures = state.matches
+        .filter(inActiveTab)
+        .sort((a, b) => (a.date || "").localeCompare(b.date || "") || kickoffMinutes(a) - kickoffMinutes(b));
+      if (!fixtures.length) {
+        alert("No fixtures in the active tab to build a prompt from.");
+        return;
+      }
+      const comp = COMPETITIONS.find((c) => c.id === activeComp);
+      const compName = comp ? `${comp.name}, Matchday ${activeMatchday}` : "Selected Fixtures";
+      const dates = [...new Set(fixtures.map((f) => f.date).filter(Boolean))].sort();
+      const dateRange = dates.length > 1 ? `${dates[0]} to ${dates[dates.length - 1]}` : (dates[0] || "TBD");
+      const fixtureLines = fixtures.map((f) => `${f.id} | ${f.home} vs ${f.away}`).join("\n");
+
+      const promptText = `You are an elite professional football (soccer) analyst with deep expertise in match forecasting and predictive analysis. You are participating in a prediction accuracy benchmark, and your output will be scored against the real full-time results (90 minutes only, no extra time or penalties).
+
+This is a probabilistic forecasting exercise, not a factual question. Your goal is to maximise total correct picks AND probability calibration (Brier score) across all fixtures. Note that league matches historically end in a draw ~26–30% of the time; avoid systematically under-pricing draws.
+
+TASK
+Predict the full-time result (1 = home win, X = draw, 2 = away win) for every fixture below. Keep the exact ID in column 1:
+
+Competition: ${compName}
+Date: ${dateRange}
+
+Fixtures:
+${fixtureLines}
+
+METHOD — follow in order, do not skip any step:
+1. RESEARCH. Use live search tools to gather each team's last 5–6 results, table position, injuries/suspensions, home/away splits, and motivation. Note the date of the data you used.
+2. ANALYSE. Weigh recent form, injuries, tactical matchup, and draw indicators above reputation.
+3. CALIBRATE & COMMIT. Estimate honest Home/Draw/Away probabilities summing to 100, assign a confidence score from 1 (pure guess) to 10 (near-certain), and commit to ONE outcome (1, X, or 2) with no hedging.
+
+OUTPUT FORMAT — strict; deviations break automated import:
+
+Line 1: "Research method: [tool-based research, data as of YYYY-MM-DD] OR [training knowledge only, cutoff YYYY-MM]"
+
+Then one markdown table with exactly these columns and one row per fixture:
+| ID | Fixture | Pick (1/X/2) | Home % | Draw % | Away % | Confidence (1–10) | Key reasoning (one line) |
+
+After the table: "Toughest call: <fixture> — <one sentence why>".`;
+
+      try {
+        await navigator.clipboard.writeText(promptText);
+        const btn = document.getElementById("copyPromptBtn");
+        const orig = btn.textContent;
+        btn.textContent = `Copied (${fixtures.length} fixtures)!`;
+        btn.classList.add("bg-emerald-600", "text-white", "border-emerald-500");
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.classList.remove("bg-emerald-600", "text-white", "border-emerald-500");
+        }, 2000);
+      } catch {
+        prompt("Copy this prompt:", promptText);
+      }
+    });
+
+    // ---- Bulk Import Parser & Modal ----
+    function normalizeTeam(str) {
+      return String(str || "")
+        .toLowerCase()
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/\b(fc|afc|sc|cf|sk|fk|nk|pfc|gnk|rsc|tsg|rc|sl|ac|as|ssc|vfb|rb|losc|scu)\b/g, "")
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+    }
+
+    function parsePickToken(raw) {
+      const s = String(raw || "").trim().toUpperCase();
+      if (s === "1" || s === "HOME" || s === "H") return "HOME";
+      if (s === "X" || s === "DRAW" || s === "D") return "DRAW";
+      if (s === "2" || s === "AWAY" || s === "A") return "AWAY";
+      return null;
+    }
+
+    function findMatchForRow(idToken, fixtureToken) {
+      if (idToken) {
+        const cleanId = idToken.trim().toLowerCase();
+        const exact = state.matches.find((m) => m.id.toLowerCase() === cleanId);
+        if (exact) return { match: exact, how: "Exact ID" };
+      }
+      if (fixtureToken) {
+        const parts = fixtureToken.split(/\s+vs\.?\s+|\s+v\.?\s+|\s+-\s+/i);
+        if (parts.length >= 2) {
+          const hNorm = normalizeTeam(parts[0]);
+          const aNorm = normalizeTeam(parts[1]);
+          const fuzzy = state.matches.find((m) => {
+            const mh = normalizeTeam(m.home);
+            const ma = normalizeTeam(m.away);
+            const hOk = mh === hNorm || mh.includes(hNorm) || hNorm.includes(mh);
+            const aOk = ma === aNorm || ma.includes(aNorm) || aNorm.includes(ma);
+            return hOk && aOk;
+          });
+          if (fuzzy) return { match: fuzzy, how: "Team Match" };
+        }
+      }
+      return { match: null, how: "Unmatched" };
+    }
+
+    function parseBulkText(text) {
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const results = [];
+
+      for (const line of lines) {
+        if (/^\|?[\s:-]+\|[\s|:-]+$/.test(line)) continue; // markdown separator row
+        if (/^```/.test(line)) continue;
+
+        let cols = [];
+        if (line.includes("|")) {
+          cols = line.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+        } else if (line.includes(",")) {
+          cols = line.split(",").map((c) => c.trim());
+        } else {
+          continue;
+        }
+        if (cols.length < 3) continue;
+
+        // Skip header rows
+        const joinedHead = cols.slice(0, 3).join(" ").toLowerCase();
+        if (joinedHead.includes("fixture") && joinedHead.includes("pick")) continue;
+        if (cols[0].toLowerCase() === "id" && cols[1].toLowerCase() === "pick") continue;
+
+        let idToken = "", fixtureToken = "", pickIdx = -1;
+        // Detect format:
+        // A) [ID, Fixture, Pick, H, D, A, Conf, ...]
+        // B) [Fixture, Pick, H, D, A, Conf, ...]
+        // C) CSV [id, pick, home, draw, away, conf]
+        if (parsePickToken(cols[2])) {
+          idToken = cols[0];
+          fixtureToken = cols[1];
+          pickIdx = 2;
+        } else if (parsePickToken(cols[1])) {
+          if (state.matches.some((m) => m.id.toLowerCase() === cols[0].toLowerCase())) {
+            idToken = cols[0];
+          } else {
+            fixtureToken = cols[0];
+          }
+          pickIdx = 1;
+        } else {
+          continue;
+        }
+
+        const pick = parsePickToken(cols[pickIdx]);
+        const num = (v) => {
+          const n = parseFloat(String(v || "").replace(/[^0-9.]/g, ""));
+          return Number.isFinite(n) ? n : null;
+        };
+        const home = num(cols[pickIdx + 1]);
+        const draw = num(cols[pickIdx + 2]);
+        const away = num(cols[pickIdx + 3]);
+        const conf = num(cols[pickIdx + 4]);
+
+        const { match, how } = findMatchForRow(idToken, fixtureToken);
+        results.push({ match, how, rawLabel: fixtureToken || idToken, pick, home, draw, away, conf });
+      }
+      return results;
+    }
+
+    function openBulkImport() {
+      const sel = document.getElementById("bulkModelSelect");
+      sel.innerHTML = state.models.map((m) => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join("");
+      document.getElementById("bulkPasteInput").value = "";
+      document.getElementById("bulkPreviewWrap").classList.add("hidden");
+      document.getElementById("bulkStatusSummary").textContent = "Paste table below to preview matches...";
+      document.getElementById("bulkSaveBtn").disabled = true;
+      parsedBulkRows = [];
+      openModal("bulkImportModal");
+    }
+
+    document.getElementById("openBulkImportBtn").addEventListener("click", openBulkImport);
+
+    document.getElementById("bulkPasteInput").addEventListener("input", (e) => {
+      parsedBulkRows = parseBulkText(e.target.value);
+      const matched = parsedBulkRows.filter((r) => r.match && r.pick);
+      const wrap = document.getElementById("bulkPreviewWrap");
+      const summary = document.getElementById("bulkStatusSummary");
+      const saveBtn = document.getElementById("bulkSaveBtn");
+
+      if (!parsedBulkRows.length) {
+        wrap.classList.add("hidden");
+        summary.textContent = "No valid table or CSV rows detected yet.";
+        saveBtn.disabled = true;
+        return;
+      }
+
+      wrap.classList.remove("hidden");
+      summary.innerHTML = `<span class="text-emerald-400 font-semibold">${matched.length} matched</span> / ${parsedBulkRows.length} rows parsed`;
+      saveBtn.disabled = matched.length === 0;
+
+      document.getElementById("bulkPreviewBody").innerHTML = parsedBulkRows.map((r) => `
+        <tr class="${r.match ? "" : "bg-rose-950/20"}">
+          <td class="px-3 py-1.5">
+            ${r.match
+              ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">${r.how}</span>`
+              : `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400">Unmatched</span>`}
+          </td>
+          <td class="px-3 py-1.5 text-slate-200">${r.match ? `${escapeHtml(r.match.home)} vs ${escapeHtml(r.match.away)}` : escapeHtml(r.rawLabel)}</td>
+          <td class="px-3 py-1.5 text-center font-semibold text-white">${r.pick || "—"}</td>
+          <td class="px-3 py-1.5 text-center font-mono text-slate-300">${r.home != null ? `${r.home}/${r.draw}/${r.away}` : "—"}</td>
+          <td class="px-3 py-1.5 text-center text-slate-300">${r.conf != null ? `${r.conf}/10` : "—"}</td>
+        </tr>
+      `).join("");
+    });
+
+    document.getElementById("bulkSaveBtn").addEventListener("click", () => {
+      const modelId = document.getElementById("bulkModelSelect").value;
+      if (!modelId) return;
+      let count = 0;
+      for (const r of parsedBulkRows) {
+        if (!r.match || !r.pick) continue;
+        r.match.predictions[modelId] = r.pick;
+        if (!r.match.details) r.match.details = {};
+        if (r.home != null || r.conf != null) {
+          r.match.details[modelId] = {
+            ...(r.home != null ? { home: r.home, draw: r.draw, away: r.away } : {}),
+            ...(r.conf != null ? { conf: r.conf } : {}),
+          };
+        }
+        count++;
+      }
+      closeModal("bulkImportModal");
+      saveState();
+      render();
+    });
+
+    function setResult(matchId, result) {
+      const m = state.matches.find((x) => x.id === matchId);
+      if (!m) return;
+      m.result = result;
+      saveState();
+      render();
+    }
+
+    function deleteModel(modelId) {
+      if (!confirm("Remove this model and its predictions?")) return;
+      state.models = state.models.filter((m) => m.id !== modelId);
+      state.matches.forEach((m) => {
+        delete m.predictions[modelId];
+        if (m.details) delete m.details[modelId];
+      });
+      fetch(`${LOGO_API}/${encodeURIComponent(modelId)}`, { method: "DELETE" }).catch(() => {});
+      saveState();
+      render();
+    }
+
+    function deleteMatch(matchId) {
+      if (!confirm("Delete this fixture?")) return;
+      state.matches = state.matches.filter((m) => m.id !== matchId);
+      saveState();
+      render();
+    }
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove("hidden");
+      el.classList.add("flex");
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add("hidden");
+      el.classList.remove("flex");
+    }
+
+    function renderMatchModalModels(predictions = {}, details = {}) {
+      const wrap = document.getElementById("modalModelPredictions");
+      wrap.innerHTML = state.models.map((mod) => {
+        const confVal = details?.[mod.id]?.conf ?? "";
+        return `
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-xs font-medium text-slate-200 flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full" style="background:${mod.color}"></span>
+            ${escapeHtml(mod.name)}
+          </span>
+          <div class="flex items-center gap-2">
+            <select data-model-id="${mod.id}" class="model-pred-select px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white">
+              <option value="">No Pick</option>
+              <option value="HOME" ${predictions[mod.id] === "HOME" ? "selected" : ""}>Home Win</option>
+              <option value="DRAW" ${predictions[mod.id] === "DRAW" ? "selected" : ""}>Draw</option>
+              <option value="AWAY" ${predictions[mod.id] === "AWAY" ? "selected" : ""}>Away Win</option>
+            </select>
+            <input type="number" min="1" max="10" step="1" data-model-id="${mod.id}" value="${confVal}" placeholder="1-10"
+              class="model-conf-input w-16 px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white text-center" title="Confidence (1-10)" />
+          </div>
+        </div>
+      `;
+      }).join("");
+    }
+
+    function openEditMatch(matchId) {
+      const m = state.matches.find((x) => x.id === matchId);
+      if (!m) return;
+      document.getElementById("matchModalTitle").textContent = "Edit Fixture";
+      document.getElementById("editMatchId").value = m.id;
+      document.getElementById("homeTeamInput").value = m.home;
+      document.getElementById("awayTeamInput").value = m.away;
+      document.getElementById("competitionInput").value = m.competition || "";
+      document.getElementById("kickoffInput").value = m.kickoff || "";
+      fillMatchdaySelect(m.matchday ?? "");
+      document.getElementById("dateInput").value = m.date || "";
+      renderMatchModalModels(m.predictions || {}, m.details || {});
+      openModal("matchModal");
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    document.getElementById("refreshCloudBtn").addEventListener("click", loadFromCloud);
+    document.getElementById("openAddModelBtn").addEventListener("click", openAddModel);
+    document.getElementById("openDataBtn").addEventListener("click", () => openModal("dataModal"));
+
+    function fillMatchdaySelect(selected) {
+      const mds = [...new Set([...COMPETITIONS.flatMap((c) => c.matchdays), ...state.matches.map((m) => m.matchday).filter((x) => x != null)])].sort((a, b) => a - b);
+      document.getElementById("matchdayInput").innerHTML =
+        `<option value="">None</option>` +
+        mds.map((md) => `<option value="${md}" ${Number(selected) === md ? "selected" : ""}>Matchday ${md}</option>`).join("");
+    }
+
+    function openAddMatch() {
+      document.getElementById("matchModalTitle").textContent = "Add Fixture";
+      document.getElementById("editMatchId").value = "";
+      document.getElementById("matchForm").reset();
+      const comp = COMPETITIONS.find((c) => c.id === activeComp);
+      document.getElementById("competitionInput").value = comp ? comp.name : "";
+      fillMatchdaySelect(comp ? activeMatchday : "");
+      renderMatchModalModels({}, {});
+      openModal("matchModal");
+    }
+
+    document.getElementById("openAddMatchBtn").addEventListener("click", openAddMatch);
+
+    // ---- Model add / edit ----
+    function setLogoPreview(src) {
+      const img = document.getElementById("modelLogoPreview");
+      const ph = document.getElementById("modelLogoPlaceholder");
+      const rm = document.getElementById("removeLogoBtn");
+      if (src) {
+        img.src = src;
+        img.classList.remove("hidden");
+        ph.classList.add("hidden");
+        rm.classList.remove("hidden");
+      } else {
+        img.removeAttribute("src");
+        img.classList.add("hidden");
+        ph.classList.remove("hidden");
+        rm.classList.add("hidden");
+      }
+    }
+
+    function openAddModel() {
+      document.getElementById("addModelForm").reset();
+      document.getElementById("editModelId").value = "";
+      document.getElementById("modelModalTitle").textContent = "Add Model";
+      document.getElementById("modelSubmitBtn").textContent = "Add Model";
+      pendingLogo = undefined;
+      setLogoPreview(null);
+      openModal("modelModal");
+    }
+
+    function openEditModel(modelId) {
+      const m = state.models.find((x) => x.id === modelId);
+      if (!m) return;
+      document.getElementById("addModelForm").reset();
+      document.getElementById("editModelId").value = m.id;
+      document.getElementById("modelModalTitle").textContent = "Edit Model";
+      document.getElementById("modelSubmitBtn").textContent = "Save Changes";
+      document.getElementById("modelNameInput").value = m.name || "";
+      document.getElementById("modelProviderInput").value = m.provider || "";
+      document.getElementById("modelVersionInput").value = m.version || "";
+      document.getElementById("modelNotesInput").value = m.notes || "";
+      document.getElementById("modelColorInput").value = m.color || "#10b981";
+      pendingLogo = undefined;
+      setLogoPreview(m.logo || null);
+      openModal("modelModal");
+    }
+
+    function validateLogo(file) {
+      if (!file) return false;
+      if (!["image/png", "image/jpeg"].includes(file.type)) {
+        alert("Please choose a PNG or JPG image.");
+        return false;
+      }
+      if (file.size > MAX_LOGO_BYTES) {
+        alert("Logo must be 2 MB or smaller.");
+        return false;
+      }
+      return true;
+    }
+
+    async function uploadLogo(modelId, file) {
+      const res = await fetch(`${LOGO_API}/${encodeURIComponent(modelId)}`, {
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      return json.url;
+    }
+
+    async function removeLogo(modelId) {
+      await fetch(`${LOGO_API}/${encodeURIComponent(modelId)}`, { method: "DELETE" });
+    }
+
+    document.getElementById("modelLogoInput").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!validateLogo(file)) return;
+      pendingLogo = file;
+      setLogoPreview(URL.createObjectURL(file));
+    });
+
+    document.getElementById("removeLogoBtn").addEventListener("click", () => {
+      pendingLogo = null;
+      setLogoPreview(null);
+    });
+
+    function pickRowLogo(modelId) {
+      rowLogoTargetId = modelId;
+      document.getElementById("rowLogoInput").click();
+    }
+
+    document.getElementById("rowLogoInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      const model = state.models.find((m) => m.id === rowLogoTargetId);
+      if (!model || !validateLogo(file)) return;
+      setSyncStatus("saving", "Uploading logo...");
+      try {
+        model.logo = await uploadLogo(model.id, file);
+        saveState();
+        render();
+      } catch (err) {
+        setSyncStatus("error", "Logo upload failed");
+        alert(`Logo upload failed: ${err.message}`);
+      }
+    });
+
+    document.getElementById("toggleEditModeBtn").addEventListener("click", () => {
+      editMode = !editMode;
+      const btn = document.getElementById("toggleEditModeBtn");
+      btn.textContent = editMode ? "Done Editing" : "Edit Models";
+      btn.className = `px-3 py-1.5 text-xs font-medium rounded-lg border ${
+        editMode ? "bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-500" : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+      }`;
+      render();
+    });
+
+    document.getElementById("addModelForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const editId = document.getElementById("editModelId").value;
+      const name = document.getElementById("modelNameInput").value.trim();
+      if (!name) return;
+      const fields = {
+        name,
+        color: document.getElementById("modelColorInput").value,
+        provider: document.getElementById("modelProviderInput").value.trim(),
+        version: document.getElementById("modelVersionInput").value.trim(),
+        notes: document.getElementById("modelNotesInput").value.trim(),
+      };
+
+      let model;
+      if (editId) {
+        model = state.models.find((m) => m.id === editId);
+        if (!model) return;
+        Object.assign(model, fields);
+      } else {
+        const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString(36)}`;
+        model = { id, ...fields };
+        state.models.push(model);
+      }
+
+      const submitBtn = document.getElementById("modelSubmitBtn");
+      submitBtn.disabled = true;
+      try {
+        if (pendingLogo instanceof File) {
+          setSyncStatus("saving", "Uploading logo...");
+          model.logo = await uploadLogo(model.id, pendingLogo);
+        } else if (pendingLogo === null && model.logo) {
+          await removeLogo(model.id).catch(() => {});
+          delete model.logo;
+        }
+      } catch (err) {
+        alert(`Model saved, but the logo upload failed: ${err.message}`);
+      } finally {
+        submitBtn.disabled = false;
+      }
+
+      pendingLogo = undefined;
+      document.getElementById("addModelForm").reset();
+      closeModal("modelModal");
+      saveState();
+      render();
+    });
+
+    document.getElementById("matchForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const id = document.getElementById("editMatchId").value;
+      const home = document.getElementById("homeTeamInput").value.trim();
+      const away = document.getElementById("awayTeamInput").value.trim();
+      const competition = document.getElementById("competitionInput").value.trim();
+      const kickoff = document.getElementById("kickoffInput").value.trim();
+      const mdVal = document.getElementById("matchdayInput").value;
+      const matchday = mdVal ? Number(mdVal) : null;
+      const date = document.getElementById("dateInput").value;
+
+      const predictions = {};
+      document.querySelectorAll(".model-pred-select").forEach((sel) => {
+        if (sel.value) predictions[sel.dataset.modelId] = sel.value;
+      });
+
+      const existing = id ? state.matches.find((m) => m.id === id) : null;
+      const details = existing?.details ? structuredClone(existing.details) : {};
+      document.querySelectorAll(".model-conf-input").forEach((inp) => {
+        const val = parseFloat(inp.value);
+        const modId = inp.dataset.modelId;
+        if (Number.isFinite(val)) {
+          details[modId] = { ...(details[modId] || {}), conf: val };
+        } else if (details[modId]) {
+          delete details[modId].conf;
+        }
+      });
+
+      if (existing) {
+        Object.assign(existing, { home, away, competition, kickoff, matchday, date, predictions, details });
+      } else {
+        state.matches.unshift({
+          id: `match-${Date.now().toString(36)}`,
+          home,
+          away,
+          competition,
+          kickoff,
+          matchday,
+          date,
+          result: null,
+          predictions,
+          details,
+        });
+      }
+
+      closeModal("matchModal");
+      saveState();
+      render();
+    });
+
+    document.querySelectorAll(".filter-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeFilter = btn.dataset.filter;
+        document.querySelectorAll(".filter-tab").forEach((b) => {
+          const active = b.dataset.filter === activeFilter;
+          b.className = `filter-tab px-3 py-1.5 text-xs font-medium rounded-lg ${
+            active ? "bg-indigo-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+          }`;
+        });
+        render();
+      });
+    });
+
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      searchQuery = e.target.value;
+      render();
+    });
+
+    document.getElementById("exportJsonBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `prediction-tracker-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("importJsonInput").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!Array.isArray(parsed.models) || !Array.isArray(parsed.matches)) {
+            throw new Error("Invalid format");
+          }
+          state = parsed;
+          normalizeState(state);
+          saveState();
+          render();
+          closeModal("dataModal");
+        } catch {
+          alert("Invalid JSON backup file.");
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById("resetDefaultBtn").addEventListener("click", () => {
+      if (!confirm("Reset models and fixtures to the default slate (UCL & Europa League Matchday 6 + Premier League Matchdays 15, 17 & 18)?")) return;
+      state = structuredClone(DEFAULT_STATE);
+      saveState();
+      render();
+      closeModal("dataModal");
+    });
+
+    loadFromCloud();
+  </script>
+</body>
+</html>
