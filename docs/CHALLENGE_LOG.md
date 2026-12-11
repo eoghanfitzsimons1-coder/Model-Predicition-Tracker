@@ -1,0 +1,5 @@
+ID	Reviewer	Challenge	Developer Response / Pushback	Disposition	Action / Trigger
+CH-01	DeepSeek	1.5× draw multiplier games the pick layer instead of fixing calibration.	Agreed; switching headline scoring also breaks MD6 comparability.	Adopted	Reverted to flat 1-pt + Brier in v2.0.
+CH-02	DeepSeek	Feed closing odds into the prompt as a research input.	Rejected: turns LLMs into market parrots instead of independent forecasters.	Rejected	Track closing odds as a 7th baseline contestant instead.
+CH-03	Council	Anchor draws to 33.3% (current 12/36 sample).	Partially agreed: slate-level prior is better than per-match, but 33.3% overfits MD6.	Partial	Use 26–28% multi-season prior; revisit at n = 100.
+CH-04	Council	High-Confidence filter is falsified by 11/36 unanimous wipeouts.	Pushed back: unanimous agreement failed, but Conf ≥ 7.5 / Prob ≥ 65% is untested.	Monitoring	Flag as active hypothesis; validate at n = 100.
